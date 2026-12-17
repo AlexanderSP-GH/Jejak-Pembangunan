@@ -249,7 +249,7 @@
 | Entity | Attribute | Type | Length | Multi Value | Null |
 |---|---|---|---|---|---|
 | `profil_pengguna` | `id_pengguna` (PK/FK `auth.users`), `nama_lengkap`, `email`, `peran`, `id_provinsi_domisili` (FK), `dibuat_pada`, `diperbarui_pada` | UUID, VARCHAR, SMALLINT, TIMESTAMPTZ | 100, 150, 20 | N | `id_provinsi_domisili`: Y |
-| `laporan_masyarakat` | `id_laporan` (PK), `id_pengguna` (FK), `id_provinsi` (FK), `id_kategori` (FK), `judul`, `deskripsi`, `lokasi_detail`, `url_foto`, `status_laporan`, `catatan_tindak_lanjut`, `dibuat_pada`, `diperbarui_pada` | UUID, SMALLINT, VARCHAR, TEXT, TIMESTAMPTZ | 200, 20 | N | `lokasi_detail`, `url_foto`, `catatan_tindak_lanjut`: Y |
+| `laporan_masyarakat` | `id_laporan` (PK), `id_pengguna` (FK), `id_provinsi` (FK), `id_kategori` (FK), `judul`, `deskripsi`, `lokasi_detail`, `latitude`, `longitude`, `url_foto`, `status_laporan`, `catatan_tindak_lanjut`, `dibuat_pada`, `diperbarui_pada` | UUID, SMALLINT, VARCHAR, TEXT, NUMERIC, TIMESTAMPTZ | 200, (9,6), 20 | N | `lokasi_detail`, `latitude`, `longitude`, `url_foto`, `catatan_tindak_lanjut`: Y |
 | `riwayat_status_laporan` | `id_riwayat` (PK), `id_laporan` (FK), `status_lama`, `status_baru`, `catatan`, `diubah_oleh` (FK), `diubah_pada` | BIGINT, UUID, VARCHAR, TEXT, TIMESTAMPTZ | 20 | N | `status_lama`, `catatan`, `diubah_oleh`: Y |
 | `riwayat_aktivitas_admin` | `id_aktivitas` (PK), `id_admin` (FK), `aksi`, `entitas_target`, `id_target`, `ringkasan`, `detail_perubahan`, `dibuat_pada` | BIGINT, UUID, VARCHAR, TEXT, JSONB, TIMESTAMPTZ | 60, 80 | N | `id_admin`, `id_target`, `detail_perubahan`: Y |
 
@@ -271,6 +271,12 @@
 | `hasil_penilaian_indikator.status_validitas` | `'Valid'`, `'Estimasi'`, `'Tidak Tersedia'`, `'Tidak Diskor'` |
 | `profil_pengguna.peran` | `'Masyarakat'`, `'Admin'` |
 | `laporan_masyarakat.status_laporan` & `riwayat_status_laporan.status_baru` | `'Menunggu'`, `'Diproses'`, `'Selesai'`, `'Ditolak'` |
+| `laporan_masyarakat.latitude` & `longitude` | `latitude BETWEEN -90 AND 90`, `longitude BETWEEN -180 AND 180` (atau keduanya `NULL`) |
+
+#### Entity Relationship Diagram (ERD - Gaya draw.io & Code)
+
+- **Gambar ERD (gaya draw.io / crow's foot)**: ![ERD Jejak Pembangunan](erd-jejak-pembangunan.png)
+- **File Editable draw.io**: [erd-jejak-pembangunan.drawio](erd-jejak-pembangunan.drawio)
 
 #### 5. List of Transactions
 

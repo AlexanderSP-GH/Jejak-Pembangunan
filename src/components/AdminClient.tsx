@@ -6,15 +6,21 @@ import {
   Activity,
   Calculator,
   Database,
+  Edit3,
   FileText,
   Layers,
+  MapPin,
+  Plus,
   RefreshCw,
   Save,
   ShieldAlert,
   Sliders,
+  Trash2,
+  ZoomIn,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatDateTimeID, formatNumber } from '@/lib/format';
+import { ImageLightbox } from './ImageLightbox';
 import type {
   Indikator,
   KategoriIndikator,
@@ -113,20 +119,41 @@ export function AdminClient() {
   const [bobotIndEdits, setBobotIndEdits] = useState<BobotIndEdit[]>([]);
   const [benchmarkEdits, setBenchmarkEdits] = useState<BenchmarkEdit[]>([]);
 
-  // Tab 4 reports
+  // Tab 4 reports & lightbox & edit
   const [reports, setReports] = useState<LaporanMasyarakatRow[]>([]);
   const [reportFilter, setReportFilter] = useState<string>('ALL');
   const [reportDrafts, setReportDrafts] = useState<Record<string, { status: StatusLaporan; note: string }>>({});
+  const [editingReport, setEditingReport] = useState<LaporanMasyarakatRow | null>(null);
+  const [lightboxData, setLightboxData] = useState<{ src: string; caption: string } | null>(null);
 
-  // Tab 5 add source / year
+  // Tab 5 master CRUD: source, year, province, indicator
   const [newSource, setNewSource] = useState({
+    id_sumber: null as number | null,
     nama_instansi: '',
     judul_publikasi: '',
     tahun_publikasi: '2025',
     url: '',
     keterangan: '',
   });
-  const [newYear, setNewYear] = useState({ tahun: '', keterangan: '' });
+  const [newYear, setNewYear] = useState({ tahun: '', keterangan: '', status_publikasi: 'Terbit' as 'Terbit' | 'Draf' });
+  const [provForm, setProvForm] = useState({
+    mode: 'add' as 'add' | 'edit',
+    id_provinsi: '',
+    kode_peta: '',
+    nama_provinsi: '',
+    ibu_kota: '',
+    pulau: 'Papua',
+    wilayah_dob: false,
+  });
+  const [newInd, setNewInd] = useState({
+    id_kategori: 2,
+    kode_indikator: '',
+    nama_indikator: '',
+    definisi: '',
+    satuan: 'unit',
+    arah_penilaian: 'Naik' as 'Naik' | 'Turun' | 'Kontekstual',
+    ikut_skor: true,
+  });
 
   // Tab 6 audit logs
   const [logs, setLogs] = useState<AuditLogRow[]>([]);
@@ -378,6 +405,66 @@ export function AdminClient() {
     setBusy(false);
   }
 
+  async function handleDeleteStatRow(row: StatRowEdit) {
+    if (!row.id_data || !confirm(`Hapus baris statistik ${row.nama_indikator} tahun ${row.tahun}?`)) return;
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const { error } = await supabase.from('data_statistik').delete().eq('id_data', row.id_data);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'HAPUS_DATA_STATISTIK',
+        'data_statistik',
+        String(row.id_data),
+        `Menghapus ${row.nama_indikator} (${row.tahun}) provinsi ID ${row.id_provinsi}`
+      );
+      setNotice({ type: 'ok', text: `Baris ${row.nama_indikator} tahun ${row.tahun} dihapus.` });
+      await loadStatRows(filterYear, filterProv, indicators);
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleInitEmptyYearRows(yr: number) {
+    if (!confirm(`Siapkan baris statistik kosong (NULL / Belum Tersedia) untuk seluruh ${provinces.length} provinsi pada tahun ${yr}?`)) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const payload = provinces.flatMap((p) =>
+      indicators.map((ind) => ({
+        id_provinsi: p.id_provinsi,
+        tahun: yr,
+        id_indikator: ind.id_indikator,
+        nilai: null,
+        status_ketersediaan: 'Belum Tersedia',
+        status_publikasi: 'Terbit',
+        tahun_pengamatan: yr,
+        catatan_data: `Inisialisasi periode ${yr} (menunggu input data resmi)`,
+      }))
+    );
+    const { error } = await supabase
+      .from('data_statistik')
+      .upsert(payload, { onConflict: 'id_provinsi,tahun,id_indikator', ignoreDuplicates: true });
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'INISIALISASI_TAHUN',
+        'data_statistik',
+        String(yr),
+        `Menyiapkan template baris kosong untuk tahun ${yr} (${provinces.length} provinsi)`
+      );
+      setNotice({ type: 'ok', text: `Template baris kosong tahun ${yr} siap diisi.` });
+      await loadStatRows(filterYear, filterProv, indicators);
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
   const katWeightSum = useMemo(
     () => bobotKatEdits.reduce((acc, x) => acc + (Number(x.bobot) || 0), 0),
     [bobotKatEdits]
@@ -474,29 +561,101 @@ export function AdminClient() {
     setBusy(false);
   }
 
-  async function handleAddSource(e: React.FormEvent) {
+  async function handleSaveReportContent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingReport) return;
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('laporan_masyarakat')
+      .update({
+        id_provinsi: editingReport.id_provinsi,
+        id_kategori: editingReport.id_kategori,
+        judul: editingReport.judul.trim(),
+        lokasi_detail: editingReport.lokasi_detail?.trim() || null,
+        deskripsi: editingReport.deskripsi.trim(),
+      })
+      .eq('id_laporan', editingReport.id_laporan);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'UBAH_ISI_LAPORAN',
+        'laporan_masyarakat',
+        editingReport.id_laporan,
+        `Memperbarui isi laporan: ${editingReport.judul}`
+      );
+      setEditingReport(null);
+      setNotice({ type: 'ok', text: 'Detail laporan berhasil diperbarui.' });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleDeleteReportAdmin(rep: LaporanMasyarakatRow) {
+    if (!confirm(`Hapus permanen laporan "${rep.judul}" dari ${rep.nama_pelapor}?`)) return;
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const { error } = await supabase.from('laporan_masyarakat').delete().eq('id_laporan', rep.id_laporan);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'HAPUS_LAPORAN',
+        'laporan_masyarakat',
+        rep.id_laporan,
+        `Menghapus laporan: ${rep.judul}`
+      );
+      setNotice({ type: 'ok', text: 'Laporan berhasil dihapus.' });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleSaveSource(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setNotice(null);
     const supabase = createClient();
-    const { error } = await supabase.from('sumber_data').insert({
+    const payload = {
       nama_instansi: newSource.nama_instansi.trim(),
       judul_publikasi: newSource.judul_publikasi.trim(),
       tahun_publikasi: Number(newSource.tahun_publikasi),
       url: newSource.url.trim(),
       keterangan: newSource.keterangan.trim() || null,
-    });
+    };
+    const { error } = newSource.id_sumber
+      ? await supabase.from('sumber_data').update(payload).eq('id_sumber', newSource.id_sumber)
+      : await supabase.from('sumber_data').insert(payload);
+
     if (error) {
       setNotice({ type: 'err', text: error.message });
     } else {
       await logAdminAction(
-        'TAMBAH_SUMBER_DATA',
+        newSource.id_sumber ? 'UBAH_SUMBER_DATA' : 'TAMBAH_SUMBER_DATA',
         'sumber_data',
-        newSource.nama_instansi,
-        `Menambahkan sumber data baru: ${newSource.judul_publikasi}`
+        newSource.id_sumber ? String(newSource.id_sumber) : newSource.nama_instansi,
+        `${newSource.id_sumber ? 'Mengubah' : 'Menambahkan'} sumber data: ${newSource.judul_publikasi}`
       );
-      setNewSource({ nama_instansi: '', judul_publikasi: '', tahun_publikasi: '2025', url: '', keterangan: '' });
-      setNotice({ type: 'ok', text: 'Sumber data berhasil ditambahkan.' });
+      setNewSource({ id_sumber: null, nama_instansi: '', judul_publikasi: '', tahun_publikasi: '2025', url: '', keterangan: '' });
+      setNotice({ type: 'ok', text: 'Sumber data berhasil disimpan.' });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleDeleteSource(s: SumberData) {
+    if (!confirm(`Hapus sumber data "${s.judul_publikasi}"? Sumber yang sedang dirujuk data statistik tidak bisa dihapus sebelum referensinya dipindah.`)) return;
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase.from('sumber_data').delete().eq('id_sumber', s.id_sumber);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction('HAPUS_SUMBER_DATA', 'sumber_data', String(s.id_sumber), `Menghapus sumber: ${s.judul_publikasi}`);
+      setNotice({ type: 'ok', text: 'Sumber data dihapus.' });
       await loadBaseData();
     }
     setBusy(false);
@@ -508,17 +667,156 @@ export function AdminClient() {
     if (!yr || yr < 2000 || yr > 2100) return;
     setBusy(true);
     const supabase = createClient();
-    const { error } = await supabase.from('tahun_data').insert({
+    const { error } = await supabase.from('tahun_data').upsert({
       tahun: yr,
       keterangan: newYear.keterangan.trim() || `Periode data tahun ${yr}`,
-      status_publikasi: 'Terbit',
+      status_publikasi: newYear.status_publikasi,
+    }, { onConflict: 'tahun' });
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction('SIMPAN_TAHUN', 'tahun_data', String(yr), `Menyimpan tahun data ${yr} (${newYear.status_publikasi})`);
+      setNewYear({ tahun: '', keterangan: '', status_publikasi: 'Terbit' });
+      setNotice({ type: 'ok', text: `Tahun ${yr} berhasil disimpan. Gunakan tombol "Siapkan Template Tahun" di tab Data Statistik untuk mengisi datanya.` });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleToggleYearStatus(yr: { tahun: number; status_publikasi: string; keterangan: string | null }) {
+    const nextStatus = yr.status_publikasi === 'Terbit' ? 'Draf' : 'Terbit';
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('tahun_data')
+      .update({ status_publikasi: nextStatus })
+      .eq('tahun', yr.tahun);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction('UBAH_STATUS_TAHUN', 'tahun_data', String(yr.tahun), `Mengubah status tahun ${yr.tahun} menjadi ${nextStatus}`);
+      setNotice({ type: 'ok', text: `Status tahun ${yr.tahun} diubah menjadi ${nextStatus}.` });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleDeleteYear(yr: number) {
+    if (!confirm(`Hapus tahun data ${yr}? Tahun yang masih memiliki data statistik atau hasil penilaian harus dihapus datanya terlebih dahulu.`)) return;
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase.from('tahun_data').delete().eq('tahun', yr);
+    if (error) {
+      setNotice({ type: 'err', text: `Tidak dapat menghapus tahun ${yr}: ${error.message}` });
+    } else {
+      await logAdminAction('HAPUS_TAHUN', 'tahun_data', String(yr), `Menghapus tahun data ${yr}`);
+      setNotice({ type: 'ok', text: `Tahun ${yr} dihapus.` });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleSaveProvince(e: React.FormEvent) {
+    e.preventDefault();
+    const idProv = Number(provForm.id_provinsi);
+    if (!idProv || idProv < 1) {
+      setNotice({ type: 'err', text: 'Kode provinsi Kemendagri wajib berupa angka positif.' });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const payload = {
+      id_provinsi: idProv,
+      kode_peta: provForm.kode_peta.trim() || String(idProv),
+      nama_provinsi: provForm.nama_provinsi.trim(),
+      ibu_kota: provForm.ibu_kota.trim(),
+      pulau: provForm.pulau.trim(),
+      wilayah_dob: provForm.wilayah_dob,
+    };
+
+    const { error } =
+      provForm.mode === 'edit'
+        ? await supabase
+            .from('provinsi')
+            .update({
+              kode_peta: payload.kode_peta,
+              nama_provinsi: payload.nama_provinsi,
+              ibu_kota: payload.ibu_kota,
+              pulau: payload.pulau,
+              wilayah_dob: payload.wilayah_dob,
+            })
+            .eq('id_provinsi', idProv)
+        : await supabase.from('provinsi').insert(payload);
+
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        provForm.mode === 'edit' ? 'UBAH_PROVINSI' : 'TAMBAH_PROVINSI',
+        'provinsi',
+        String(idProv),
+        `${provForm.mode === 'edit' ? 'Mengubah' : 'Menambahkan'} provinsi ${payload.nama_provinsi} (${idProv})`
+      );
+      setProvForm({ mode: 'add', id_provinsi: '', kode_peta: '', nama_provinsi: '', ibu_kota: '', pulau: 'Papua', wilayah_dob: false });
+      setNotice({ type: 'ok', text: `Provinsi ${payload.nama_provinsi} berhasil disimpan.` });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleDeleteProvince(p: Provinsi) {
+    if (!confirm(`Hapus provinsi ${p.nama_provinsi} (${p.id_provinsi})? Provinsi yang sudah memiliki data statistik atau laporan tidak dapat dihapus demi integritas data.`)) return;
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase.from('provinsi').delete().eq('id_provinsi', p.id_provinsi);
+    if (error) {
+      setNotice({ type: 'err', text: `Gagal menghapus ${p.nama_provinsi}: ${error.message}` });
+    } else {
+      await logAdminAction('HAPUS_PROVINSI', 'provinsi', String(p.id_provinsi), `Menghapus provinsi ${p.nama_provinsi}`);
+      setNotice({ type: 'ok', text: `Provinsi ${p.nama_provinsi} dihapus.` });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleAddIndicator(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase.from('indikator').insert({
+      id_kategori: newInd.id_kategori,
+      kode_indikator: newInd.kode_indikator.trim().toLowerCase().replace(/\s+/g, '_'),
+      nama_indikator: newInd.nama_indikator.trim(),
+      definisi: newInd.definisi.trim(),
+      satuan: newInd.satuan.trim(),
+      arah_penilaian: newInd.arah_penilaian,
+      ikut_skor: newInd.ikut_skor,
+      aktif: true,
     });
     if (error) {
       setNotice({ type: 'err', text: error.message });
     } else {
-      await logAdminAction('TAMBAH_TAHUN', 'tahun_data', String(yr), `Menambahkan tahun data ${yr}`);
-      setNewYear({ tahun: '', keterangan: '' });
-      setNotice({ type: 'ok', text: `Tahun ${yr} ditambahkan.` });
+      await logAdminAction('TAMBAH_INDIKATOR', 'indikator', newInd.kode_indikator, `Menambahkan indikator ${newInd.nama_indikator}`);
+      setNewInd({ id_kategori: 2, kode_indikator: '', nama_indikator: '', definisi: '', satuan: 'unit', arah_penilaian: 'Naik', ikut_skor: true });
+      setNotice({ type: 'ok', text: 'Indikator baru ditambahkan.' });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleToggleIndicatorActive(ind: Indikator) {
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('indikator')
+      .update({ aktif: !ind.aktif })
+      .eq('id_indikator', ind.id_indikator);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction('UBAH_STATUS_INDIKATOR', 'indikator', ind.kode_indikator, `Mengubah status aktif ${ind.nama_indikator} menjadi ${!ind.aktif}`);
+      setNotice({ type: 'ok', text: `Status indikator ${ind.nama_indikator} diperbarui.` });
       await loadBaseData();
     }
     setBusy(false);
@@ -725,15 +1023,26 @@ export function AdminClient() {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleRecalculate(filterYear)}
-              className="ml-auto inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Hitung Ulang {filterYear}
-            </button>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleInitEmptyYearRows(filterYear)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Siapkan Baris {filterYear}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleRecalculate(filterYear)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Hitung Ulang {filterYear}
+              </button>
+            </div>
           </div>
 
           <div className="jp-card overflow-hidden">
@@ -746,7 +1055,7 @@ export function AdminClient() {
                     <th className="px-4 py-3">Status Ketersediaan</th>
                     <th className="px-4 py-3">Publikasi</th>
                     <th className="px-4 py-3">Catatan</th>
-                    <th className="px-4 py-3 text-right">Simpan</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -828,15 +1137,28 @@ export function AdminClient() {
                         />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleSaveStatRow(row)}
-                          className="inline-flex h-9 items-center gap-1 rounded bg-[var(--accent)] px-3 font-semibold text-[var(--accent-ink)]"
-                        >
-                          <Save className="h-3.5 w-3.5" />
-                          Simpan
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleSaveStatRow(row)}
+                            className="inline-flex h-9 items-center gap-1 rounded bg-[var(--accent)] px-3 font-semibold text-[var(--accent-ink)]"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            Simpan
+                          </button>
+                          {row.id_data > 0 && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeleteStatRow(row)}
+                              title="Hapus baris statistik"
+                              className="inline-flex h-9 items-center justify-center rounded border border-[var(--border)] px-2 text-rose-600 hover:border-rose-500/50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1052,13 +1374,41 @@ export function AdminClient() {
                         <h3 className="font-display mt-1.5 text-base font-bold text-[var(--ink-primary)]">
                           {rep.judul}
                         </h3>
-                        <p className="mt-1 text-sm text-[var(--ink-secondary)]">{rep.deskripsi}</p>
+                        {(rep.lokasi_detail || (rep.latitude !== null && rep.longitude !== null)) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--ink-muted)]">
+                            {rep.lokasi_detail && <span>Lokasi: {rep.lokasi_detail}</span>}
+                            {rep.latitude !== null && rep.longitude !== null && (
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[var(--accent)]">
+                                <MapPin className="h-3 w-3" />
+                                {Number(rep.latitude).toFixed(5)}, {Number(rep.longitude).toFixed(5)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">{rep.deskripsi}</p>
                         {rep.url_foto && (
-                          <img
-                            src={rep.url_foto}
-                            alt={rep.judul}
-                            className="mt-3 max-h-44 rounded-lg border border-[var(--border)] object-cover"
-                          />
+                          <div className="mt-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxData({
+                                  src: rep.url_foto!,
+                                  caption: `${rep.judul} (${rep.nama_provinsi})`,
+                                })
+                              }
+                              className="group relative inline-block overflow-hidden rounded border border-[var(--border)]"
+                            >
+                              <img
+                                src={rep.url_foto}
+                                alt={rep.judul}
+                                className="max-h-44 object-cover transition-transform duration-200 group-hover:scale-105"
+                              />
+                              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                <ZoomIn className="h-3 w-3" />
+                                Perbesar
+                              </span>
+                            </button>
+                          </div>
                         )}
                       </div>
 
@@ -1093,14 +1443,33 @@ export function AdminClient() {
                           placeholder="Catatan tindak lanjut admin..."
                           className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] p-2 text-xs"
                         />
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleUpdateReportStatus(rep.id_laporan)}
-                          className="h-9 w-full rounded-lg bg-[var(--accent)] text-xs font-semibold text-[var(--accent-ink)]"
-                        >
-                          Simpan Tindak Lanjut
-                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleUpdateReportStatus(rep.id_laporan)}
+                            className="h-9 flex-1 rounded-lg bg-[var(--accent)] text-xs font-semibold text-[var(--accent-ink)]"
+                          >
+                            Simpan Tindak Lanjut
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingReport(rep)}
+                            title="Ubah detail laporan"
+                            className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-2.5 text-xs text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDeleteReportAdmin(rep)}
+                            title="Hapus laporan"
+                            className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] px-2.5 text-xs text-rose-600 hover:border-rose-500/50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1108,110 +1477,466 @@ export function AdminClient() {
               })}
             </div>
           )}
-        </div>
-      )}
 
-      {/* TAB 5: MASTER DATA & SUMBER */}
-      {tab === 'master' && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <form onSubmit={handleAddSource} className="jp-card space-y-3 p-5">
-            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
-              Tambah Sumber Data Resmi
-            </h2>
-            <input
-              required
-              placeholder="Nama Instansi (mis. BPS)"
-              value={newSource.nama_instansi}
-              onChange={(e) => setNewSource({ ...newSource, nama_instansi: e.target.value })}
-              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
-            />
-            <input
-              required
-              placeholder="Judul Publikasi"
-              value={newSource.judul_publikasi}
-              onChange={(e) => setNewSource({ ...newSource, judul_publikasi: e.target.value })}
-              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
-            />
-            <div className="grid grid-cols-3 gap-2">
+          {editingReport && (
+            <form onSubmit={handleSaveReportContent} className="jp-panel p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                  Edit Konten Laporan
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingReport(null)}
+                  className="text-xs font-semibold text-[var(--ink-muted)]"
+                >
+                  Batal
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <select
+                  value={editingReport.id_provinsi}
+                  onChange={(e) => setEditingReport({ ...editingReport, id_provinsi: Number(e.target.value) })}
+                  className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
+                >
+                  {provinces.map((p) => (
+                    <option key={p.id_provinsi} value={p.id_provinsi}>{p.nama_provinsi}</option>
+                  ))}
+                </select>
+                <select
+                  value={editingReport.id_kategori}
+                  onChange={(e) => setEditingReport({ ...editingReport, id_kategori: Number(e.target.value) })}
+                  className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id_kategori} value={c.id_kategori}>{c.nama_kategori}</option>
+                  ))}
+                </select>
+              </div>
               <input
-                type="number"
                 required
-                placeholder="Tahun"
-                value={newSource.tahun_publikasi}
-                onChange={(e) => setNewSource({ ...newSource, tahun_publikasi: e.target.value })}
-                className="h-9 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                minLength={5}
+                value={editingReport.judul}
+                onChange={(e) => setEditingReport({ ...editingReport, judul: e.target.value })}
+                className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
               />
               <input
-                type="url"
-                required
-                placeholder="https://..."
-                value={newSource.url}
-                onChange={(e) => setNewSource({ ...newSource, url: e.target.value })}
-                className="col-span-2 h-9 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                value={editingReport.lokasi_detail || ''}
+                onChange={(e) => setEditingReport({ ...editingReport, lokasi_detail: e.target.value })}
+                placeholder="Lokasi spesifik"
+                className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
               />
-            </div>
-            <input
-              placeholder="Keterangan singkat (opsional)"
-              value={newSource.keterangan}
-              onChange={(e) => setNewSource({ ...newSource, keterangan: e.target.value })}
-              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
-            />
-            <button
-              type="submit"
-              disabled={busy}
-              className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
-            >
-              Tambah Sumber
-            </button>
-          </form>
-
-          <form onSubmit={handleAddYear} className="jp-card space-y-3 p-5">
-            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
-              Kelola Tahun Data ({years.map((y) => y.tahun).join(', ')})
-            </h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Tambahkan periode pengamatan baru (misalnya 2026) untuk mulai menginput data statistik.
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                min="2000"
-                max="2100"
+              <textarea
                 required
-                placeholder="Tahun (mis. 2026)"
-                value={newYear.tahun}
-                onChange={(e) => setNewYear({ ...newYear, tahun: e.target.value })}
-                className="h-9 w-36 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 font-mono-num text-xs"
-              />
-              <input
-                placeholder="Keterangan periode"
-                value={newYear.keterangan}
-                onChange={(e) => setNewYear({ ...newYear, keterangan: e.target.value })}
-                className="h-9 flex-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                minLength={15}
+                rows={3}
+                value={editingReport.deskripsi}
+                onChange={(e) => setEditingReport({ ...editingReport, deskripsi: e.target.value })}
+                className="w-full border border-[var(--border)] bg-[var(--bg-elevated)] p-2.5 text-xs"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+                className="h-9 bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
               >
-                Tambah
+                Simpan Perubahan Laporan
               </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: MASTER PROVINSI, TAHUN, INDIKATOR & SUMBER */}
+      {tab === 'master' && (
+        <div className="mt-6 space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* CRUD Provinsi */}
+            <div className="jp-card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                  Kelola Provinsi ({provinces.length} Provinsi)
+                </h2>
+                {provForm.mode === 'edit' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProvForm({ mode: 'add', id_provinsi: '', kode_peta: '', nama_provinsi: '', ibu_kota: '', pulau: 'Papua', wilayah_dob: false })
+                    }
+                    className="text-xs font-semibold text-[var(--signal)]"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveProvince} className="space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    required
+                    disabled={provForm.mode === 'edit'}
+                    placeholder="Kode ID (mis. 97)"
+                    value={provForm.id_provinsi}
+                    onChange={(e) => setProvForm({ ...provForm, id_provinsi: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 font-mono-num text-xs disabled:opacity-60"
+                  />
+                  <input
+                    placeholder="Kode Peta (97)"
+                    value={provForm.kode_peta}
+                    onChange={(e) => setProvForm({ ...provForm, kode_peta: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 font-mono-num text-xs"
+                  />
+                  <input
+                    required
+                    placeholder="Pulau (Papua/Jawa/...)"
+                    value={provForm.pulau}
+                    onChange={(e) => setProvForm({ ...provForm, pulau: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    required
+                    placeholder="Nama Provinsi"
+                    value={provForm.nama_provinsi}
+                    onChange={(e) => setProvForm({ ...provForm, nama_provinsi: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                  />
+                  <input
+                    required
+                    placeholder="Ibu Kota"
+                    value={provForm.ibu_kota}
+                    onChange={(e) => setProvForm({ ...provForm, ibu_kota: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={provForm.wilayah_dob}
+                      onChange={(e) => setProvForm({ ...provForm, wilayah_dob: e.target.checked })}
+                    />
+                    Wilayah Pemekaran (DOB)
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="h-9 bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+                  >
+                    {provForm.mode === 'edit' ? 'Perbarui Provinsi' : 'Tambah Provinsi'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="max-h-56 overflow-y-auto border-t border-[var(--border)] pt-2">
+                <ul className="divide-y divide-[var(--border)] text-xs">
+                  {provinces.map((p) => (
+                    <li key={p.id_provinsi} className="flex items-center justify-between py-1.5">
+                      <span>
+                        <strong className="font-mono-num text-[var(--ink-muted)]">{p.id_provinsi}</strong>{' '}
+                        <span className="font-semibold text-[var(--ink-primary)]">{p.nama_provinsi}</span>{' '}
+                        <span className="text-[var(--ink-muted)]">({p.ibu_kota})</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProvForm({
+                              mode: 'edit',
+                              id_provinsi: String(p.id_provinsi),
+                              kode_peta: p.kode_peta,
+                              nama_provinsi: p.nama_provinsi,
+                              ibu_kota: p.ibu_kota,
+                              pulau: p.pulau,
+                              wilayah_dob: p.wilayah_dob,
+                            })
+                          }
+                          className="px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDeleteProvince(p)}
+                          className="px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:underline"
+                        >
+                          Hapus
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
 
-            <div className="mt-4 border-t border-[var(--border)] pt-3">
-              <div className="text-xs font-semibold text-[var(--ink-primary)]">
-                Daftar Sumber Terdaftar ({sources.length})
-              </div>
-              <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto text-xs text-[var(--ink-secondary)]">
-                {sources.map((s) => (
-                  <li key={s.id_sumber} className="truncate">
-                    <span className="font-mono-num text-[var(--ink-muted)]">#{s.id_sumber}</span>{' '}
-                    <strong>{s.nama_instansi}</strong> - {s.judul_publikasi} ({s.tahun_publikasi})
+            {/* CRUD Tahun Data */}
+            <div className="jp-card p-5 space-y-4">
+              <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                Kelola Tahun Pengamatan
+              </h2>
+              <form onSubmit={handleAddYear} className="space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min="2000"
+                    max="2100"
+                    required
+                    placeholder="Tahun (2026)"
+                    value={newYear.tahun}
+                    onChange={(e) => setNewYear({ ...newYear, tahun: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 font-mono-num text-xs"
+                  />
+                  <select
+                    value={newYear.status_publikasi}
+                    onChange={(e) => setNewYear({ ...newYear, status_publikasi: e.target.value as 'Terbit' | 'Draf' })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
+                  >
+                    <option value="Terbit">Terbit</option>
+                    <option value="Draf">Draf</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="h-9 bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)]"
+                  >
+                    Simpan Tahun
+                  </button>
+                </div>
+                <input
+                  placeholder="Keterangan periode tahun"
+                  value={newYear.keterangan}
+                  onChange={(e) => setNewYear({ ...newYear, keterangan: e.target.value })}
+                  className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                />
+              </form>
+
+              <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] pt-2 text-xs">
+                {years.map((y) => (
+                  <li key={y.tahun} className="flex items-center justify-between gap-2 py-2">
+                    <div>
+                      <span className="font-mono-num font-bold text-[var(--ink-primary)]">{y.tahun}</span>{' '}
+                      <span className="ml-1 bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
+                        {y.status_publikasi}
+                      </span>
+                      <p className="text-[11px] text-[var(--ink-muted)]">{y.keterangan}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleToggleYearStatus(y)}
+                        className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        Ubah Status
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDeleteYear(y.tahun)}
+                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
             </div>
-          </form>
+
+            {/* CRUD Sumber Data */}
+            <div className="jp-card p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                  Kelola Sumber Data Resmi ({sources.length})
+                </h2>
+                {newSource.id_sumber && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewSource({ id_sumber: null, nama_instansi: '', judul_publikasi: '', tahun_publikasi: '2025', url: '', keterangan: '' })
+                    }
+                    className="text-xs font-semibold text-[var(--signal)]"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+              <form onSubmit={handleSaveSource} className="space-y-2.5">
+                <input
+                  required
+                  placeholder="Nama Instansi (mis. BPS)"
+                  value={newSource.nama_instansi}
+                  onChange={(e) => setNewSource({ ...newSource, nama_instansi: e.target.value })}
+                  className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                />
+                <input
+                  required
+                  placeholder="Judul Publikasi"
+                  value={newSource.judul_publikasi}
+                  onChange={(e) => setNewSource({ ...newSource, judul_publikasi: e.target.value })}
+                  className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    required
+                    placeholder="Tahun"
+                    value={newSource.tahun_publikasi}
+                    onChange={(e) => setNewSource({ ...newSource, tahun_publikasi: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                  />
+                  <input
+                    type="url"
+                    required
+                    placeholder="https://..."
+                    value={newSource.url}
+                    onChange={(e) => setNewSource({ ...newSource, url: e.target.value })}
+                    className="col-span-2 h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                  />
+                </div>
+                <input
+                  placeholder="Keterangan singkat (opsional)"
+                  value={newSource.keterangan}
+                  onChange={(e) => setNewSource({ ...newSource, keterangan: e.target.value })}
+                  className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-9 bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+                >
+                  {newSource.id_sumber ? 'Perbarui Sumber' : 'Tambah Sumber'}
+                </button>
+              </form>
+
+              <ul className="max-h-48 divide-y divide-[var(--border)] overflow-y-auto border-t border-[var(--border)] pt-2 text-xs">
+                {sources.map((s) => (
+                  <li key={s.id_sumber} className="flex items-center justify-between gap-2 py-1.5">
+                    <span className="truncate text-[var(--ink-secondary)]">
+                      <span className="font-mono-num text-[var(--ink-muted)]">#{s.id_sumber}</span>{' '}
+                      <strong>{s.nama_instansi}</strong> - {s.judul_publikasi}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewSource({
+                            id_sumber: s.id_sumber,
+                            nama_instansi: s.nama_instansi,
+                            judul_publikasi: s.judul_publikasi,
+                            tahun_publikasi: String(s.tahun_publikasi),
+                            url: s.url,
+                            keterangan: s.keterangan || '',
+                          })
+                        }
+                        className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDeleteSource(s)}
+                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* CRUD Indikator */}
+            <div className="jp-card p-5 space-y-3">
+              <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                Kelola Indikator ({indicators.length} Indikator)
+              </h2>
+              <form onSubmit={handleAddIndicator} className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newInd.id_kategori}
+                    onChange={(e) => setNewInd({ ...newInd, id_kategori: Number(e.target.value) })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id_kategori} value={c.id_kategori}>{c.nama_kategori}</option>
+                    ))}
+                  </select>
+                  <input
+                    required
+                    placeholder="Kode (kode_unik)"
+                    value={newInd.kode_indikator}
+                    onChange={(e) => setNewInd({ ...newInd, kode_indikator: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 font-mono-num text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    required
+                    placeholder="Nama Indikator"
+                    value={newInd.nama_indikator}
+                    onChange={(e) => setNewInd({ ...newInd, nama_indikator: e.target.value })}
+                    className="col-span-2 h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                  />
+                  <input
+                    required
+                    placeholder="Satuan (%)"
+                    value={newInd.satuan}
+                    onChange={(e) => setNewInd({ ...newInd, satuan: e.target.value })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                  />
+                </div>
+                <input
+                  required
+                  placeholder="Definisi pengukuran indikator"
+                  value={newInd.definisi}
+                  onChange={(e) => setNewInd({ ...newInd, definisi: e.target.value })}
+                  className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 text-xs"
+                />
+                <div className="flex items-center justify-between">
+                  <select
+                    value={newInd.arah_penilaian}
+                    onChange={(e) => setNewInd({ ...newInd, arah_penilaian: e.target.value as 'Naik' | 'Turun' | 'Kontekstual' })}
+                    className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
+                  >
+                    <option value="Naik">Arah: Naik</option>
+                    <option value="Turun">Arah: Turun</option>
+                    <option value="Kontekstual">Kontekstual</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="h-9 bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+                  >
+                    Tambah Indikator
+                  </button>
+                </div>
+              </form>
+
+              <ul className="max-h-48 divide-y divide-[var(--border)] overflow-y-auto border-t border-[var(--border)] pt-2 text-xs">
+                {indicators.map((ind) => (
+                  <li key={ind.id_indikator} className="flex items-center justify-between py-1.5">
+                    <span>
+                      <strong className="text-[var(--ink-primary)]">{ind.nama_indikator}</strong>{' '}
+                      <span className="text-[var(--ink-muted)]">({ind.satuan})</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleToggleIndicatorActive(ind)}
+                      className={`px-2 py-0.5 text-[10px] font-semibold ${
+                        ind.aktif ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {ind.aktif ? 'Aktif (Nonaktifkan)' : 'Nonaktif (Aktifkan)'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1256,6 +1981,12 @@ export function AdminClient() {
           </div>
         </div>
       )}
+
+      <ImageLightbox
+        src={lightboxData?.src ?? null}
+        caption={lightboxData?.caption}
+        onClose={() => setLightboxData(null)}
+      />
     </div>
   );
 }

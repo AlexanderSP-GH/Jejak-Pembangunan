@@ -250,6 +250,8 @@ CREATE TABLE public.laporan_masyarakat (
     judul                VARCHAR(200) NOT NULL,
     deskripsi            TEXT NOT NULL,
     lokasi_detail        VARCHAR(200),
+    latitude             NUMERIC(9,6),
+    longitude            NUMERIC(9,6),
     url_foto             TEXT,
     status_laporan       VARCHAR(20) NOT NULL DEFAULT 'Menunggu',
     catatan_tindak_lanjut TEXT,
@@ -257,7 +259,11 @@ CREATE TABLE public.laporan_masyarakat (
     diperbarui_pada      TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT chk_judul_panjang CHECK (char_length(trim(judul)) >= 5),
     CONSTRAINT chk_deskripsi_panjang CHECK (char_length(trim(deskripsi)) >= 15),
-    CONSTRAINT chk_status_laporan CHECK (status_laporan IN ('Menunggu', 'Diproses', 'Selesai', 'Ditolak'))
+    CONSTRAINT chk_status_laporan CHECK (status_laporan IN ('Menunggu', 'Diproses', 'Selesai', 'Ditolak')),
+    CONSTRAINT chk_laporan_koordinat CHECK (
+        (latitude IS NULL AND longitude IS NULL)
+        OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)
+    )
 );
 
 -- 4.3 Riwayat Status Laporan
@@ -1142,7 +1148,9 @@ SELECT
     l.status_laporan,
     l.catatan_tindak_lanjut,
     l.dibuat_pada,
-    l.diperbarui_pada
+    l.diperbarui_pada,
+    l.latitude,
+    l.longitude
 FROM public.laporan_masyarakat l
 JOIN public.profil_pengguna pp ON pp.id_pengguna = l.id_pengguna
 JOIN public.provinsi p ON p.id_provinsi = l.id_provinsi

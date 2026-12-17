@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Moon, ShieldCheck, Sun, User, X, LogOut } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { useTheme } from './ThemeProvider';
 import { createClient } from '@/lib/supabase/client';
 import type { ProfilPengguna } from '@/types/database';
@@ -68,12 +69,7 @@ export function Navbar() {
       <div className="mx-auto flex h-15 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-8">
           <Link href="/" className="group flex items-center gap-2.5">
-            <span className="jp-cut-badge flex h-8 w-8 items-center justify-center bg-[var(--accent)] text-[var(--accent-ink)] transition-transform group-hover:scale-105">
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <path d="M4 17l5-5 4 4 7-8" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M16 8h4v4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
+            <BrandLogo className="h-9 w-9 transition-transform group-hover:scale-105" />
             <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--ink-primary)] sm:text-base">
               Jejak Pembangunan
             </span>

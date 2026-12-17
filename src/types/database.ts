@@ -173,6 +173,8 @@ export interface LaporanMasyarakatRow {
   judul: string;
   deskripsi: string;
   lokasi_detail: string | null;
+  latitude: number | null;
+  longitude: number | null;
   url_foto: string | null;
   status_laporan: StatusLaporan;
   catatan_tindak_lanjut: string | null;

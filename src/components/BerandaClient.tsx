@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, GitCompare, Search } from 'lucide-react';
+import { ArrowRight, GitCompare } from 'lucide-react';
 import { IndonesiaMap, type GeoFeatureCollection, type MapMetricItem } from './IndonesiaMap';
 import { EligibilityBadge, ScoreBadge } from './ScoreBadge';
 import { formatIndicatorValue, formatNumber } from '@/lib/format';
@@ -39,7 +39,6 @@ export function BerandaClient({
     years.length > 0 ? Math.max(...years) : 2025
   );
   const [filterMode, setFilterMode] = useState<string>('overall');
-  const [searchTerm, setSearchTerm] = useState('');
   const [hoveredProvinceId, setHoveredProvinceId] = useState<number | null>(null);
 
   const yearRankings = useMemo(
@@ -170,64 +169,22 @@ export function BerandaClient({
     [yearCategoryScores, focusProvinceId]
   );
 
-  const filteredProvinces = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return [];
-    return yearRankings.filter((r) => r.nama_provinsi.toLowerCase().includes(q)).slice(0, 6);
-  }, [searchTerm, yearRankings]);
-
   return (
     <div>
       {/* Hero & Kontrol Peta */}
       <section className="jp-blueprint border-b border-[var(--border)] bg-[var(--bg-surface)]">
         <div className="mx-auto max-w-7xl px-4 pt-6 pb-5 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
               Peta Pemerataan Pembangunan Indonesia
             </h1>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
-                <input
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Cari provinsi..."
-                  className="h-10 w-full border border-[var(--border)] bg-[var(--bg-canvas)] pl-9 pr-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
-                />
-                {filteredProvinces.length > 0 && (
-                  <ul className="absolute left-0 right-0 top-10 z-30 border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 shadow-lg">
-                    {filteredProvinces.map((fp) => (
-                      <li key={fp.id_provinsi}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchTerm('');
-                            router.push(`/wilayah/${fp.id_provinsi}`);
-                          }}
-                          className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
-                        >
-                          <span className="font-medium text-[var(--ink-primary)]">
-                            {fp.nama_provinsi}
-                          </span>
-                          <span className="font-mono-num text-xs text-[var(--accent)]">
-                            {fp.skor_total !== null
-                              ? formatNumber(Number(fp.skor_total), 1)
-                              : 'N/A'}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
               <select
                 aria-label="Pilih tahun data"
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
-                className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 font-mono-num text-sm font-semibold text-[var(--ink-primary)]"
+                className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 font-mono-num text-sm font-semibold text-[var(--ink-primary)]"
               >
                 {years.map((yr) => (
                   <option key={yr} value={yr}>
@@ -240,7 +197,7 @@ export function BerandaClient({
                 aria-label="Pilih kategori atau indikator peta"
                 value={filterMode}
                 onChange={(e) => setFilterMode(e.target.value)}
-                className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--ink-primary)]"
+                className="h-10 min-w-[210px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 text-sm font-medium text-[var(--ink-primary)]"
               >
                 <option value="overall">Skor Keseluruhan</option>
                 <optgroup label="Berdasarkan Kategori">
