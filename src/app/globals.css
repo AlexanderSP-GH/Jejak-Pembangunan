@@ -1,0 +1,113 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f4f3ee;
+  --bg-surface: #ffffff;
+  --bg-subtle: #ebe8df;
+  --bg-elevated: #faf9f5;
+  --border: #dcd8cc;
+  --border-strong: #9c9686;
+  --ink-primary: #14181b;
+  --ink-secondary: #4e565d;
+  --ink-muted: #727a82;
+  --accent: #0f6b61;
+  --accent-hover: #0b544c;
+  --accent-soft: #dceee9;
+  --accent-ink: #ffffff;
+  --signal: #d65c28;
+  --signal-soft: #fae5da;
+
+  /* 5-Band Choropleth Scale (Light) */
+  --tier-5: #0d6e63;
+  --tier-4: #369b8b;
+  --tier-3: #d2b36a;
+  --tier-2: #df7d46;
+  --tier-1: #b83b24;
+  --tier-0: #d5d1c5;
+
+  --map-ocean: #e9eef0;
+  --map-stroke: #ffffff;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0d1114;
+  --bg-surface: #141a1e;
+  --bg-subtle: #1c2429;
+  --bg-elevated: #1a2127;
+  --border: #263038;
+  --border-strong: #4d5c68;
+  --ink-primary: #eef2f5;
+  --ink-secondary: #aeb7bf;
+  --ink-muted: #7d8790;
+  --accent: #3ed2bf;
+  --accent-hover: #5ae0cf;
+  --accent-soft: #14332f;
+  --accent-ink: #071917;
+  --signal: #f38854;
+  --signal-soft: #362015;
+
+  /* 5-Band Choropleth Scale (Dark) */
+  --tier-5: #3ed2bf;
+  --tier-4: #248f80;
+  --tier-3: #a68b48;
+  --tier-2: #c96836;
+  --tier-1: #df4e34;
+  --tier-0: #283138;
+
+  --map-ocean: #090d10;
+  --map-stroke: #0d1114;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display), system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.jp-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.jp-subtle-box {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,1261 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  Activity,
+  Calculator,
+  Database,
+  FileText,
+  Layers,
+  RefreshCw,
+  Save,
+  ShieldAlert,
+  Sliders,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { formatDateTimeID, formatNumber } from '@/lib/format';
+import type {
+  Indikator,
+  KategoriIndikator,
+  LaporanMasyarakatRow,
+  ProfilPengguna,
+  Provinsi,
+  StatusKetersediaan,
+  StatusLaporan,
+  SumberData,
+  VersiMetodologi,
+} from '@/types/database';
+
+type TabKey = 'recalc' | 'stats' | 'weights' | 'reports' | 'master' | 'logs';
+
+interface StatRowEdit {
+  id_data: number;
+  id_provinsi: number;
+  tahun: number;
+  id_indikator: number;
+  kode_indikator: string;
+  nama_indikator: string;
+  satuan: string;
+  nilai: string;
+  status_ketersediaan: StatusKetersediaan;
+  status_publikasi: 'Terbit' | 'Draf';
+  catatan_data: string;
+}
+
+interface BobotKatEdit {
+  id_bobot_kategori: number;
+  id_kategori: number;
+  nama_kategori: string;
+  bobot: string;
+}
+
+interface BobotIndEdit {
+  id_bobot: number;
+  id_indikator: number;
+  id_kategori: number;
+  nama_kategori: string;
+  nama_indikator: string;
+  bobot: string;
+}
+
+interface BenchmarkEdit {
+  id_benchmark: number;
+  id_indikator: number;
+  nama_indikator: string;
+  nilai_minimum: string;
+  nilai_target: string;
+  satuan_benchmark: string;
+  sumber_benchmark: string;
+  dasar_penetapan: string;
+}
+
+interface AuditLogRow {
+  id_aktivitas: number;
+  aksi: string;
+  entitas_target: string;
+  id_target: string | null;
+  ringkasan: string;
+  dibuat_pada: string;
+}
+
+export function AdminClient() {
+  const [loadingAuth, setLoadingAuth] = useState(true);
+  const [profil, setProfil] = useState<ProfilPengguna | null>(null);
+  const [tab, setTab] = useState<TabKey>('recalc');
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Shared metadata
+  const [provinces, setProvinces] = useState<Provinsi[]>([]);
+  const [categories, setCategories] = useState<KategoriIndikator[]>([]);
+  const [indicators, setIndicators] = useState<Indikator[]>([]);
+  const [sources, setSources] = useState<SumberData[]>([]);
+  const [years, setYears] = useState<{ tahun: number; status_publikasi: string; keterangan: string | null }[]>([]);
+  const [activeVersion, setActiveVersion] = useState<VersiMetodologi | null>(null);
+
+  // Tab 1 summary
+  const [summaryCounts, setSummaryCounts] = useState({
+    totalStats: 0,
+    nullStats: 0,
+    estimasiStats: 0,
+    totalReports: 0,
+    pendingReports: 0,
+  });
+
+  // Tab 2 data_statistik
+  const [filterYear, setFilterYear] = useState<number>(2025);
+  const [filterProv, setFilterProv] = useState<number>(11);
+  const [statRows, setStatRows] = useState<StatRowEdit[]>([]);
+
+  // Tab 3 weights & benchmark
+  const [bobotKatEdits, setBobotKatEdits] = useState<BobotKatEdit[]>([]);
+  const [bobotIndEdits, setBobotIndEdits] = useState<BobotIndEdit[]>([]);
+  const [benchmarkEdits, setBenchmarkEdits] = useState<BenchmarkEdit[]>([]);
+
+  // Tab 4 reports
+  const [reports, setReports] = useState<LaporanMasyarakatRow[]>([]);
+  const [reportFilter, setReportFilter] = useState<string>('ALL');
+  const [reportDrafts, setReportDrafts] = useState<Record<string, { status: StatusLaporan; note: string }>>({});
+
+  // Tab 5 add source / year
+  const [newSource, setNewSource] = useState({
+    nama_instansi: '',
+    judul_publikasi: '',
+    tahun_publikasi: '2025',
+    url: '',
+    keterangan: '',
+  });
+  const [newYear, setNewYear] = useState({ tahun: '', keterangan: '' });
+
+  // Tab 6 audit logs
+  const [logs, setLogs] = useState<AuditLogRow[]>([]);
+
+  const loadBaseData = useCallback(async () => {
+    const supabase = createClient();
+    const [provRes, catRes, indRes, srcRes, yrRes, verRes, dsRes, repRes, logRes] =
+      await Promise.all([
+        supabase.from('provinsi').select('*').order('id_provinsi'),
+        supabase.from('kategori_indikator').select('*').order('urutan'),
+        supabase.from('indikator').select('*').order('id_indikator'),
+        supabase.from('sumber_data').select('*').order('id_sumber'),
+        supabase.from('tahun_data').select('*').order('tahun', { ascending: false }),
+        supabase.from('versi_metodologi').select('*').eq('aktif', true).maybeSingle(),
+        supabase.from('data_statistik').select('id_data, nilai, status_ketersediaan'),
+        supabase.from('v_laporan_masyarakat').select('*').order('dibuat_pada', { ascending: false }),
+        supabase
+          .from('riwayat_aktivitas_admin')
+          .select('id_aktivitas, aksi, entitas_target, id_target, ringkasan, dibuat_pada')
+          .order('dibuat_pada', { ascending: false })
+          .limit(50),
+      ]);
+
+    const provs = (provRes.data ?? []) as Provinsi[];
+    const cats = (catRes.data ?? []) as KategoriIndikator[];
+    const inds = (indRes.data ?? []) as Indikator[];
+    const ver = verRes.data as VersiMetodologi | null;
+    const ds = dsRes.data ?? [];
+    const reps = (repRes.data ?? []) as LaporanMasyarakatRow[];
+
+    setProvinces(provs);
+    setCategories(cats);
+    setIndicators(inds);
+    setSources((srcRes.data ?? []) as SumberData[]);
+    setYears(yrRes.data ?? []);
+    setActiveVersion(ver);
+    setReports(reps);
+    setLogs((logRes.data ?? []) as AuditLogRow[]);
+
+    const drafts: Record<string, { status: StatusLaporan; note: string }> = {};
+    for (const r of reps) {
+      drafts[r.id_laporan] = {
+        status: r.status_laporan,
+        note: r.catatan_tindak_lanjut || '',
+      };
+    }
+    setReportDrafts(drafts);
+
+    setSummaryCounts({
+      totalStats: ds.length,
+      nullStats: ds.filter((x) => x.nilai === null || x.status_ketersediaan === 'Belum Tersedia').length,
+      estimasiStats: ds.filter((x) => x.status_ketersediaan === 'Estimasi' || x.status_ketersediaan === 'Proyeksi').length,
+      totalReports: reps.length,
+      pendingReports: reps.filter((r) => r.status_laporan === 'Menunggu').length,
+    });
+
+    if (ver) {
+      const [bkRes, biRes, bmRes] = await Promise.all([
+        supabase.from('bobot_kategori').select('*').eq('id_versi', ver.id_versi),
+        supabase.from('bobot_indikator').select('*').eq('id_versi', ver.id_versi),
+        supabase.from('benchmark_indikator').select('*').eq('id_versi', ver.id_versi),
+      ]);
+
+      setBobotKatEdits(
+        (bkRes.data ?? []).map((b) => ({
+          id_bobot_kategori: b.id_bobot_kategori,
+          id_kategori: b.id_kategori,
+          nama_kategori: cats.find((c) => c.id_kategori === b.id_kategori)?.nama_kategori || '',
+          bobot: String(b.bobot),
+        }))
+      );
+
+      setBobotIndEdits(
+        (biRes.data ?? []).map((b) => {
+          const ind = inds.find((i) => i.id_indikator === b.id_indikator);
+          const kat = cats.find((c) => c.id_kategori === ind?.id_kategori);
+          return {
+            id_bobot: b.id_bobot,
+            id_indikator: b.id_indikator,
+            id_kategori: ind?.id_kategori || 0,
+            nama_kategori: kat?.nama_kategori || '',
+            nama_indikator: ind?.nama_indikator || '',
+            bobot: String(b.bobot),
+          };
+        })
+      );
+
+      setBenchmarkEdits(
+        (bmRes.data ?? []).map((bm) => ({
+          id_benchmark: bm.id_benchmark,
+          id_indikator: bm.id_indikator,
+          nama_indikator: inds.find((i) => i.id_indikator === bm.id_indikator)?.nama_indikator || '',
+          nilai_minimum: String(bm.nilai_minimum),
+          nilai_target: String(bm.nilai_target),
+          satuan_benchmark: bm.satuan_benchmark,
+          sumber_benchmark: bm.sumber_benchmark,
+          dasar_penetapan: bm.dasar_penetapan,
+        }))
+      );
+    }
+  }, []);
+
+  const loadStatRows = useCallback(async (yr: number, pid: number, inds: Indikator[]) => {
+    if (inds.length === 0) return;
+    const supabase = createClient();
+    const { data } = await supabase
+      .from('data_statistik')
+      .select('*')
+      .eq('tahun', yr)
+      .eq('id_provinsi', pid)
+      .order('id_indikator');
+
+    const map = new Map((data ?? []).map((d) => [d.id_indikator, d]));
+    setStatRows(
+      inds.map((ind) => {
+        const d = map.get(ind.id_indikator);
+        return {
+          id_data: d?.id_data ?? 0,
+          id_provinsi: pid,
+          tahun: yr,
+          id_indikator: ind.id_indikator,
+          kode_indikator: ind.kode_indikator,
+          nama_indikator: ind.nama_indikator,
+          satuan: ind.satuan,
+          nilai: d?.nilai !== null && d?.nilai !== undefined ? String(d.nilai) : '',
+          status_ketersediaan: (d?.status_ketersediaan ?? 'Belum Tersedia') as StatusKetersediaan,
+          status_publikasi: (d?.status_publikasi ?? 'Terbit') as 'Terbit' | 'Draf',
+          catatan_data: d?.catatan_data ?? '',
+        };
+      })
+    );
+  }, []);
+
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) {
+        setLoadingAuth(false);
+        return;
+      }
+      const { data: prof } = await supabase
+        .from('profil_pengguna')
+        .select('*')
+        .eq('id_pengguna', user.id)
+        .maybeSingle();
+      setProfil((prof as ProfilPengguna) ?? null);
+      setLoadingAuth(false);
+      if (prof?.peran === 'Admin') {
+        await loadBaseData();
+      }
+    });
+  }, [loadBaseData]);
+
+  useEffect(() => {
+    if (profil?.peran === 'Admin' && indicators.length > 0) {
+      loadStatRows(filterYear, filterProv, indicators);
+    }
+  }, [profil, filterYear, filterProv, indicators, loadStatRows]);
+
+  async function logAdminAction(
+    aksi: string,
+    entitas: string,
+    idTarget: string,
+    ringkasan: string
+  ) {
+    if (!profil) return;
+    const supabase = createClient();
+    await supabase.from('riwayat_aktivitas_admin').insert({
+      id_admin: profil.id_pengguna,
+      aksi,
+      entitas_target: entitas,
+      id_target: idTarget,
+      ringkasan,
+    });
+  }
+
+  async function handleRecalculate(targetYear: number | null) {
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const { error } = await supabase.rpc('fn_admin_hitung_ulang_penilaian', {
+      p_tahun: targetYear,
+      p_id_versi: activeVersion?.id_versi ?? null,
+    });
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      setNotice({
+        type: 'ok',
+        text: `Skor & peringkat berhasil dihitung ulang (${targetYear ? `tahun ${targetYear}` : 'semua tahun'}).`,
+      });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleSaveStatRow(row: StatRowEdit) {
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+
+    const isUnavailable = row.status_ketersediaan === 'Belum Tersedia';
+    const numericValue = isUnavailable ? null : Number(row.nilai);
+
+    if (!isUnavailable && (row.nilai.trim() === '' || Number.isNaN(numericValue))) {
+      setNotice({
+        type: 'err',
+        text: `Nilai untuk ${row.nama_indikator} wajib diisi angka, atau pilih status "Belum Tersedia" agar tersimpan sebagai NULL.`,
+      });
+      setBusy(false);
+      return;
+    }
+
+    const payload = {
+      id_provinsi: row.id_provinsi,
+      tahun: row.tahun,
+      id_indikator: row.id_indikator,
+      nilai: numericValue,
+      status_ketersediaan: row.status_ketersediaan,
+      status_publikasi: row.status_publikasi,
+      tahun_pengamatan: row.tahun,
+      catatan_data: row.catatan_data.trim() || null,
+      diperbarui_oleh: profil?.id_pengguna ?? null,
+      diperbarui_pada: new Date().toISOString(),
+    };
+
+    const { error } = await supabase
+      .from('data_statistik')
+      .upsert(payload, { onConflict: 'id_provinsi,tahun,id_indikator' });
+
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'UBAH_DATA_STATISTIK',
+        'data_statistik',
+        `${row.id_provinsi}-${row.tahun}-${row.kode_indikator}`,
+        `Memperbarui ${row.nama_indikator} (${row.tahun}) untuk provinsi ID ${row.id_provinsi}: ${
+          numericValue === null ? 'NULL (Belum Tersedia)' : numericValue
+        }`
+      );
+      setNotice({
+        type: 'ok',
+        text: `Data ${row.nama_indikator} tersimpan. Klik "Hitung Ulang Skor" agar peringkat ikut diperbarui.`,
+      });
+      await loadStatRows(filterYear, filterProv, indicators);
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  const katWeightSum = useMemo(
+    () => bobotKatEdits.reduce((acc, x) => acc + (Number(x.bobot) || 0), 0),
+    [bobotKatEdits]
+  );
+
+  async function handleSaveWeightsAndBenchmarks() {
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+
+    try {
+      if (Math.abs(katWeightSum - 1) > 0.001) {
+        throw new Error(`Total bobot kategori harus = 1.0000 (saat ini ${katWeightSum.toFixed(4)}).`);
+      }
+
+      // Validasi per kategori
+      const byKat = new Map<number, number>();
+      for (const bi of bobotIndEdits) {
+        byKat.set(bi.id_kategori, (byKat.get(bi.id_kategori) || 0) + (Number(bi.bobot) || 0));
+      }
+      for (const [kid, sum] of byKat.entries()) {
+        if (Math.abs(sum - 1) > 0.001) {
+          const name = categories.find((c) => c.id_kategori === kid)?.nama_kategori || kid;
+          throw new Error(`Total bobot indikator pada kategori ${name} harus = 1.0000 (saat ini ${sum.toFixed(4)}).`);
+        }
+      }
+
+      for (const bk of bobotKatEdits) {
+        const { error } = await supabase
+          .from('bobot_kategori')
+          .update({ bobot: Number(bk.bobot) })
+          .eq('id_bobot_kategori', bk.id_bobot_kategori);
+        if (error) throw error;
+      }
+
+      for (const bi of bobotIndEdits) {
+        const { error } = await supabase
+          .from('bobot_indikator')
+          .update({ bobot: Number(bi.bobot) })
+          .eq('id_bobot', bi.id_bobot);
+        if (error) throw error;
+      }
+
+      for (const bm of benchmarkEdits) {
+        const min = Number(bm.nilai_minimum);
+        const tgt = Number(bm.nilai_target);
+        if (min === tgt) throw new Error(`Benchmark ${bm.nama_indikator}: nilai minimum dan target tidak boleh sama.`);
+        const { error } = await supabase
+          .from('benchmark_indikator')
+          .update({
+            nilai_minimum: min,
+            nilai_target: tgt,
+            sumber_benchmark: bm.sumber_benchmark,
+            dasar_penetapan: bm.dasar_penetapan,
+          })
+          .eq('id_benchmark', bm.id_benchmark);
+        if (error) throw error;
+      }
+
+      await logAdminAction(
+        'UBAH_METODOLOGI_BOBOT',
+        'versi_metodologi',
+        String(activeVersion?.id_versi ?? ''),
+        'Memperbarui konfigurasi bobot kategori, bobot indikator, dan benchmark.'
+      );
+      setNotice({
+        type: 'ok',
+        text: 'Bobot dan benchmark tersimpan. Menjalankan hitung ulang skor...',
+      });
+      await handleRecalculate(null);
+    } catch (err: unknown) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Gagal menyimpan bobot.' });
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateReportStatus(idLaporan: string) {
+    const draft = reportDrafts[idLaporan];
+    if (!draft) return;
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const { error } = await supabase.rpc('fn_admin_ubah_status_laporan', {
+      p_id_laporan: idLaporan,
+      p_status_baru: draft.status,
+      p_catatan: draft.note.trim() || null,
+    });
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      setNotice({ type: 'ok', text: 'Status laporan dan riwayat tindak lanjut berhasil diperbarui.' });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleAddSource(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    const supabase = createClient();
+    const { error } = await supabase.from('sumber_data').insert({
+      nama_instansi: newSource.nama_instansi.trim(),
+      judul_publikasi: newSource.judul_publikasi.trim(),
+      tahun_publikasi: Number(newSource.tahun_publikasi),
+      url: newSource.url.trim(),
+      keterangan: newSource.keterangan.trim() || null,
+    });
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'TAMBAH_SUMBER_DATA',
+        'sumber_data',
+        newSource.nama_instansi,
+        `Menambahkan sumber data baru: ${newSource.judul_publikasi}`
+      );
+      setNewSource({ nama_instansi: '', judul_publikasi: '', tahun_publikasi: '2025', url: '', keterangan: '' });
+      setNotice({ type: 'ok', text: 'Sumber data berhasil ditambahkan.' });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleAddYear(e: React.FormEvent) {
+    e.preventDefault();
+    const yr = Number(newYear.tahun);
+    if (!yr || yr < 2000 || yr > 2100) return;
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase.from('tahun_data').insert({
+      tahun: yr,
+      keterangan: newYear.keterangan.trim() || `Periode data tahun ${yr}`,
+      status_publikasi: 'Terbit',
+    });
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction('TAMBAH_TAHUN', 'tahun_data', String(yr), `Menambahkan tahun data ${yr}`);
+      setNewYear({ tahun: '', keterangan: '' });
+      setNotice({ type: 'ok', text: `Tahun ${yr} ditambahkan.` });
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  if (loadingAuth) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 text-sm text-[var(--ink-muted)]">
+        Memeriksa hak akses Admin...
+      </div>
+    );
+  }
+
+  if (!profil || profil.peran !== 'Admin') {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16">
+        <div className="jp-card p-8 text-center">
+          <ShieldAlert className="mx-auto h-10 w-10 text-[var(--signal)]" />
+          <h1 className="font-display mt-3 text-xl font-bold text-[var(--ink-primary)]">
+            Akses Khusus Administrator
+          </h1>
+          <p className="mt-2 text-sm text-[var(--ink-secondary)]">
+            Halaman ini dilindungi oleh Row Level Security PostgreSQL. Akun masyarakat tidak dapat
+            mengakses atau mengubah peran menjadi Admin.
+          </p>
+          <div className="mt-5 flex justify-center gap-3">
+            <Link
+              href="/masuk?lanjut=/admin"
+              className="inline-flex h-10 items-center rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+            >
+              Masuk dengan Akun Admin
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex h-10 items-center rounded-lg border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-primary)]"
+            >
+              Kembali ke Beranda
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const filteredReports = reports.filter(
+    (r) => reportFilter === 'ALL' || r.status_laporan === reportFilter
+  );
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--signal)]">
+            Panel Pengelolaan · {profil.nama_lengkap}
+          </p>
+          <h1 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
+            Dashboard Administrator
+          </h1>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => handleRecalculate(null)}
+          className="inline-flex h-10 items-center gap-2 self-start rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+          Hitung Ulang Semua Skor
+        </button>
+      </div>
+
+      {notice && (
+        <div
+          className={`mt-4 rounded-xl border px-4 py-3 text-xs font-medium ${
+            notice.type === 'ok'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+              : 'border-rose-500/35 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+
+      {/* Navigasi Tab Fungsional */}
+      <div className="mt-6 flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
+        {[
+          { key: 'recalc' as TabKey, label: 'Ringkasan & Penilaian', icon: Calculator },
+          { key: 'stats' as TabKey, label: 'Data Statistik', icon: Database },
+          { key: 'weights' as TabKey, label: 'Bobot & Benchmark', icon: Sliders },
+          { key: 'reports' as TabKey, label: `Laporan (${summaryCounts.pendingReports} Menunggu)`, icon: FileText },
+          { key: 'master' as TabKey, label: 'Master & Sumber', icon: Layers },
+          { key: 'logs' as TabKey, label: 'Log Aktivitas', icon: Activity },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: RINGKASAN & HITUNG ULANG */}
+      {tab === 'recalc' && (
+        <div className="mt-6 space-y-6">
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div className="jp-card p-4">
+              <div className="text-xs text-[var(--ink-muted)]">Total Baris Statistik</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold text-[var(--ink-primary)]">
+                {summaryCounts.totalStats}
+              </div>
+              <div className="text-xs text-[var(--ink-secondary)]">
+                {provinces.length} provinsi · {years.length} periode
+              </div>
+            </div>
+            <div className="jp-card p-4">
+              <div className="text-xs text-[var(--ink-muted)]">Data Belum Tersedia (NULL)</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
+                {summaryCounts.nullStats}
+              </div>
+              <div className="text-xs text-[var(--ink-secondary)]">
+                {summaryCounts.estimasiStats} baris berstatus Estimasi
+              </div>
+            </div>
+            <div className="jp-card p-4">
+              <div className="text-xs text-[var(--ink-muted)]">Laporan Masyarakat</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold text-[var(--ink-primary)]">
+                {summaryCounts.totalReports}
+              </div>
+              <div className="text-xs text-[var(--signal)]">
+                {summaryCounts.pendingReports} menunggu tindak lanjut
+              </div>
+            </div>
+            <div className="jp-card p-4">
+              <div className="text-xs text-[var(--ink-muted)]">Versi Metodologi Aktif</div>
+              <div className="font-mono-num mt-1 text-2xl font-bold text-[var(--accent)]">
+                {activeVersion?.kode_versi ?? '—'}
+              </div>
+              <div className="text-xs text-[var(--ink-secondary)]">
+                Batas layak {formatNumber(Number(activeVersion?.batas_kelayakan_skor ?? 70), 0)}%
+              </div>
+            </div>
+          </div>
+
+          <div className="jp-card p-6">
+            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
+              Eksekusi Stored Procedure Penilaian
+            </h2>
+            <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+              Memanggil <code className="font-mono-num">fn_admin_hitung_ulang_penilaian</code> untuk
+              memvalidasi total bobot = 1,0000, menghitung skor indikator, skor kategori, skor
+              keseluruhan, kelengkapan data, serta memperbarui peringkat provinsi yang layak.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              {years.map((y) => (
+                <button
+                  key={y.tahun}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleRecalculate(y.tahun)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                >
+                  Hitung Ulang Tahun {y.tahun}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: KELOLA DATA STATISTIK */}
+      {tab === 'stats' && (
+        <div className="mt-6 space-y-4">
+          <div className="jp-card flex flex-wrap items-center gap-3 p-4">
+            <select
+              value={filterYear}
+              onChange={(e) => setFilterYear(Number(e.target.value))}
+              className="h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm font-medium"
+            >
+              {years.map((y) => (
+                <option key={y.tahun} value={y.tahun}>
+                  Tahun {y.tahun}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterProv}
+              onChange={(e) => setFilterProv(Number(e.target.value))}
+              className="h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm font-medium"
+            >
+              {provinces.map((p) => (
+                <option key={p.id_provinsi} value={p.id_provinsi}>
+                  {p.id_provinsi} — {p.nama_provinsi}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleRecalculate(filterYear)}
+              className="ml-auto inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Hitung Ulang {filterYear}
+            </button>
+          </div>
+
+          <div className="jp-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] uppercase tracking-wider text-[var(--ink-secondary)]">
+                    <th className="px-4 py-3">Indikator</th>
+                    <th className="px-4 py-3">Nilai ({filterYear})</th>
+                    <th className="px-4 py-3">Status Ketersediaan</th>
+                    <th className="px-4 py-3">Publikasi</th>
+                    <th className="px-4 py-3">Catatan</th>
+                    <th className="px-4 py-3 text-right">Simpan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {statRows.map((row, idx) => (
+                    <tr key={row.id_indikator}>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[var(--ink-primary)]">
+                          {row.nama_indikator}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)]">{row.satuan}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number"
+                          step="any"
+                          disabled={row.status_ketersediaan === 'Belum Tersedia'}
+                          value={row.status_ketersediaan === 'Belum Tersedia' ? '' : row.nilai}
+                          placeholder="NULL"
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStatRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, nilai: val } : r))
+                            );
+                          }}
+                          className="h-9 w-32 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2 font-mono-num disabled:opacity-50"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={row.status_ketersediaan}
+                          onChange={(e) => {
+                            const st = e.target.value as StatusKetersediaan;
+                            setStatRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx
+                                  ? {
+                                      ...r,
+                                      status_ketersediaan: st,
+                                      nilai: st === 'Belum Tersedia' ? '' : r.nilai,
+                                    }
+                                  : r
+                              )
+                            );
+                          }}
+                          className="h-9 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2"
+                        >
+                          <option value="Tersedia">Tersedia</option>
+                          <option value="Estimasi">Estimasi</option>
+                          <option value="Proyeksi">Proyeksi</option>
+                          <option value="Belum Tersedia">Belum Tersedia (NULL)</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={row.status_publikasi}
+                          onChange={(e) => {
+                            const pub = e.target.value as 'Terbit' | 'Draf';
+                            setStatRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, status_publikasi: pub } : r))
+                            );
+                          }}
+                          className="h-9 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2"
+                        >
+                          <option value="Terbit">Terbit</option>
+                          <option value="Draf">Draf</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="text"
+                          value={row.catatan_data}
+                          onChange={(e) => {
+                            const txt = e.target.value;
+                            setStatRows((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, catatan_data: txt } : r))
+                            );
+                          }}
+                          className="h-9 w-56 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleSaveStatRow(row)}
+                          className="inline-flex h-9 items-center gap-1 rounded bg-[var(--accent)] px-3 font-semibold text-[var(--accent-ink)]"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          Simpan
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: BOBOT & BENCHMARK */}
+      {tab === 'weights' && (
+        <div className="mt-6 space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="jp-card p-5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                  Bobot Kategori ({activeVersion?.kode_versi})
+                </h2>
+                <span
+                  className={`font-mono-num text-xs font-bold ${
+                    Math.abs(katWeightSum - 1) <= 0.001 ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  Total: {katWeightSum.toFixed(4)}
+                </span>
+              </div>
+              <div className="mt-3 space-y-2.5">
+                {bobotKatEdits.map((bk, idx) => (
+                  <div key={bk.id_bobot_kategori} className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-[var(--ink-primary)]">{bk.nama_kategori}</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1"
+                      value={bk.bobot}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setBobotKatEdits((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, bobot: v } : x))
+                        );
+                      }}
+                      className="h-9 w-28 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2 font-mono-num text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="jp-card p-5">
+              <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                Bobot Indikator per Kategori
+              </h2>
+              <div className="mt-3 space-y-2.5">
+                {bobotIndEdits.map((bi, idx) => (
+                  <div key={bi.id_bobot} className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-medium text-[var(--ink-primary)]">
+                        {bi.nama_indikator}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">{bi.nama_kategori}</div>
+                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1"
+                      value={bi.bobot}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setBobotIndEdits((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, bobot: v } : x))
+                        );
+                      }}
+                      className="h-9 w-28 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-2 font-mono-num text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="jp-card p-5">
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+              Benchmark Indikator ({activeVersion?.kode_versi})
+            </h2>
+            <div className="mt-4 space-y-4">
+              {benchmarkEdits.map((bm, idx) => (
+                <div key={bm.id_benchmark} className="jp-subtle-box grid gap-3 p-3 sm:grid-cols-12">
+                  <div className="sm:col-span-3">
+                    <div className="text-sm font-semibold text-[var(--ink-primary)]">
+                      {bm.nama_indikator}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)]">{bm.satuan_benchmark}</div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
+                      Titik Nol (0)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={bm.nilai_minimum}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setBenchmarkEdits((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, nilai_minimum: v } : x))
+                        );
+                      }}
+                      className="mt-1 h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-surface)] px-2 font-mono-num text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
+                      Titik Penuh (100)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={bm.nilai_target}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setBenchmarkEdits((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, nilai_target: v } : x))
+                        );
+                      }}
+                      className="mt-1 h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-surface)] px-2 font-mono-num text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label className="block text-[10px] font-semibold uppercase text-[var(--ink-muted)]">
+                      Sumber Benchmark
+                    </label>
+                    <input
+                      type="text"
+                      value={bm.sumber_benchmark}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setBenchmarkEdits((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, sumber_benchmark: v } : x))
+                        );
+                      }}
+                      className="mt-1 h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-xs"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSaveWeightsAndBenchmarks}
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-ink)]"
+              >
+                <Save className="h-4 w-4" />
+                Simpan Bobot &amp; Hitung Ulang Skor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: KELOLA LAPORAN MASYARAKAT */}
+      {tab === 'reports' && (
+        <div className="mt-6 space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {['ALL', 'Menunggu', 'Diproses', 'Selesai', 'Ditolak'].map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setReportFilter(st)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  reportFilter === st
+                    ? 'bg-[var(--signal)] text-white'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                {st === 'ALL' ? 'Semua Status' : st}
+              </button>
+            ))}
+          </div>
+
+          {filteredReports.length === 0 ? (
+            <div className="jp-card p-8 text-center text-sm text-[var(--ink-muted)]">
+              Belum ada laporan pada filter status ini.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredReports.map((rep) => {
+                const draft = reportDrafts[rep.id_laporan] || {
+                  status: rep.status_laporan,
+                  note: rep.catatan_tindak_lanjut || '',
+                };
+                return (
+                  <div key={rep.id_laporan} className="jp-card p-5">
+                    <div className="flex flex-col gap-4 lg:flex-row lg:justify-between">
+                      <div className="flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono-num rounded bg-[var(--bg-subtle)] px-2 py-0.5 font-semibold text-[var(--ink-primary)]">
+                            {rep.status_laporan}
+                          </span>
+                          <span className="font-semibold text-[var(--accent)]">
+                            {rep.nama_provinsi}
+                          </span>
+                          <span>· {rep.nama_kategori}</span>
+                          <span className="text-[var(--ink-muted)]">
+                            · Pelapor: {rep.nama_pelapor} ({formatDateTimeID(rep.dibuat_pada)})
+                          </span>
+                        </div>
+                        <h3 className="font-display mt-1.5 text-base font-bold text-[var(--ink-primary)]">
+                          {rep.judul}
+                        </h3>
+                        <p className="mt-1 text-sm text-[var(--ink-secondary)]">{rep.deskripsi}</p>
+                        {rep.url_foto && (
+                          <img
+                            src={rep.url_foto}
+                            alt={rep.judul}
+                            className="mt-3 max-h-44 rounded-lg border border-[var(--border)] object-cover"
+                          />
+                        )}
+                      </div>
+
+                      <div className="w-full space-y-2.5 lg:w-80">
+                        <select
+                          value={draft.status}
+                          onChange={(e) =>
+                            setReportDrafts((prev) => ({
+                              ...prev,
+                              [rep.id_laporan]: {
+                                ...draft,
+                                status: e.target.value as StatusLaporan,
+                              },
+                            }))
+                          }
+                          className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold"
+                        >
+                          <option value="Menunggu">Menunggu</option>
+                          <option value="Diproses">Diproses</option>
+                          <option value="Selesai">Selesai</option>
+                          <option value="Ditolak">Ditolak</option>
+                        </select>
+                        <textarea
+                          rows={2}
+                          value={draft.note}
+                          onChange={(e) =>
+                            setReportDrafts((prev) => ({
+                              ...prev,
+                              [rep.id_laporan]: { ...draft, note: e.target.value },
+                            }))
+                          }
+                          placeholder="Catatan tindak lanjut admin..."
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] p-2 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleUpdateReportStatus(rep.id_laporan)}
+                          className="h-9 w-full rounded-lg bg-[var(--accent)] text-xs font-semibold text-[var(--accent-ink)]"
+                        >
+                          Simpan Tindak Lanjut
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: MASTER DATA & SUMBER */}
+      {tab === 'master' && (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <form onSubmit={handleAddSource} className="jp-card space-y-3 p-5">
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+              Tambah Sumber Data Resmi
+            </h2>
+            <input
+              required
+              placeholder="Nama Instansi (mis. BPS)"
+              value={newSource.nama_instansi}
+              onChange={(e) => setNewSource({ ...newSource, nama_instansi: e.target.value })}
+              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <input
+              required
+              placeholder="Judul Publikasi"
+              value={newSource.judul_publikasi}
+              onChange={(e) => setNewSource({ ...newSource, judul_publikasi: e.target.value })}
+              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                required
+                placeholder="Tahun"
+                value={newSource.tahun_publikasi}
+                onChange={(e) => setNewSource({ ...newSource, tahun_publikasi: e.target.value })}
+                className="h-9 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              />
+              <input
+                type="url"
+                required
+                placeholder="https://..."
+                value={newSource.url}
+                onChange={(e) => setNewSource({ ...newSource, url: e.target.value })}
+                className="col-span-2 h-9 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              />
+            </div>
+            <input
+              placeholder="Keterangan singkat (opsional)"
+              value={newSource.keterangan}
+              onChange={(e) => setNewSource({ ...newSource, keterangan: e.target.value })}
+              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+            >
+              Tambah Sumber
+            </button>
+          </form>
+
+          <form onSubmit={handleAddYear} className="jp-card space-y-3 p-5">
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
+              Kelola Tahun Data ({years.map((y) => y.tahun).join(', ')})
+            </h2>
+            <p className="text-xs text-[var(--ink-muted)]">
+              Tambahkan periode pengamatan baru (misalnya 2026) untuk mulai menginput data statistik.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min="2000"
+                max="2100"
+                required
+                placeholder="Tahun (mis. 2026)"
+                value={newYear.tahun}
+                onChange={(e) => setNewYear({ ...newYear, tahun: e.target.value })}
+                className="h-9 w-36 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 font-mono-num text-xs"
+              />
+              <input
+                placeholder="Keterangan periode"
+                value={newYear.keterangan}
+                onChange={(e) => setNewYear({ ...newYear, keterangan: e.target.value })}
+                className="h-9 flex-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+              >
+                Tambah
+              </button>
+            </div>
+
+            <div className="mt-4 border-t border-[var(--border)] pt-3">
+              <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                Daftar Sumber Terdaftar ({sources.length})
+              </div>
+              <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto text-xs text-[var(--ink-secondary)]">
+                {sources.map((s) => (
+                  <li key={s.id_sumber} className="truncate">
+                    <span className="font-mono-num text-[var(--ink-muted)]">#{s.id_sumber}</span>{' '}
+                    <strong>{s.nama_instansi}</strong> — {s.judul_publikasi} ({s.tahun_publikasi})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 6: LOG AKTIVITAS ADMIN */}
+      {tab === 'logs' && (
+        <div className="jp-card mt-6 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] uppercase tracking-wider text-[var(--ink-secondary)]">
+                  <th className="px-4 py-3">Waktu</th>
+                  <th className="px-4 py-3">Aksi</th>
+                  <th className="px-4 py-3">Entitas</th>
+                  <th className="px-4 py-3">Ringkasan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-8 text-center text-[var(--ink-muted)]">
+                      Belum ada catatan aktivitas admin.
+                    </td>
+                  </tr>
+                ) : (
+                  logs.map((l) => (
+                    <tr key={l.id_aktivitas}>
+                      <td className="px-4 py-3 font-mono-num text-[var(--ink-muted)]">
+                        {formatDateTimeID(l.dibuat_pada)}
+                      </td>
+                      <td className="px-4 py-3 font-mono-num font-semibold text-[var(--accent)]">
+                        {l.aksi}
+                      </td>
+                      <td className="px-4 py-3 text-[var(--ink-secondary)]">
+                        {l.entitas_target} {l.id_target ? `(${l.id_target})` : ''}
+                      </td>
+                      <td className="px-4 py-3 text-[var(--ink-primary)]">{l.ringkasan}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
