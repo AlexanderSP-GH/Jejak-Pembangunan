@@ -102,7 +102,7 @@ export function LocationPinPicker({
             type="button"
             onClick={handleUseGps}
             disabled={locating}
-            className="inline-flex h-8 items-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--accent)] hover:border-[var(--accent)] disabled:opacity-60"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50 disabled:opacity-60"
           >
             <LocateFixed className="h-3.5 w-3.5" />
             {locating ? 'Mencari GPS...' : 'Lokasi Saat Ini'}
@@ -111,7 +111,7 @@ export function LocationPinPicker({
             <button
               type="button"
               onClick={() => onChangeCoords(null, null)}
-              className="inline-flex h-8 items-center gap-1 border border-[var(--border)] px-2 text-xs text-[var(--ink-muted)] hover:text-rose-600"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--border)] px-2.5 text-xs text-[var(--ink-muted)] hover:text-rose-600"
               title="Hapus pin koordinat"
             >
               <RotateCcw className="h-3 w-3" />
@@ -124,7 +124,7 @@ export function LocationPinPicker({
         <p className="text-xs text-amber-700 dark:text-amber-300">{gpsError}</p>
       )}
 
-      <div className="relative overflow-hidden border border-[var(--border)] bg-[var(--map-ocean)]">
+      <div className="relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--map-ocean)] shadow-inner">
         <svg
           ref={svgRef}
           viewBox="0 0 600 260"
@@ -189,7 +189,7 @@ export function LocationPinPicker({
               const v = e.target.value;
               onChangeCoords(v === '' ? null : Number(v), longitude ?? 106.8);
             }}
-            className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 font-mono-num text-xs text-[var(--ink-primary)]"
+            className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 font-mono-num text-xs text-[var(--ink-primary)]"
           />
         </div>
         <div>
@@ -207,7 +207,7 @@ export function LocationPinPicker({
               const v = e.target.value;
               onChangeCoords(latitude ?? -6.2, v === '' ? null : Number(v));
             }}
-            className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 font-mono-num text-xs text-[var(--ink-primary)]"
+            className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 font-mono-num text-xs text-[var(--ink-primary)]"
           />
         </div>
       </div>

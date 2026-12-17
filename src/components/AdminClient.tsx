@@ -21,6 +21,8 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { formatDateTimeID, formatNumber } from '@/lib/format';
 import { ImageLightbox } from './ImageLightbox';
+import { ToastViewport, type ToastItem } from './Toast';
+import { X } from 'lucide-react';
 import type {
   Indikator,
   KategoriIndikator,
@@ -89,7 +91,17 @@ export function AdminClient() {
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [profil, setProfil] = useState<ProfilPengguna | null>(null);
   const [tab, setTab] = useState<TabKey>('recalc');
-  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const setNotice = useCallback((val: { type: 'ok' | 'err'; text: string } | null) => {
+    if (!val) return;
+    setToasts((prev) => [
+      ...prev.slice(-3),
+      { id: Date.now() + Math.random(), type: val.type, text: val.text },
+    ]);
+  }, []);
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
   const [busy, setBusy] = useState(false);
 
   // Shared metadata
@@ -126,7 +138,9 @@ export function AdminClient() {
   const [editingReport, setEditingReport] = useState<LaporanMasyarakatRow | null>(null);
   const [lightboxData, setLightboxData] = useState<{ src: string; caption: string } | null>(null);
 
-  // Tab 5 master CRUD: source, year, province, indicator
+  // Tab 5 master CRUD: source, year, province, indicator (+ popup edit modals)
+  const [editingProvModal, setEditingProvModal] = useState<Provinsi | null>(null);
+  const [editingSourceModal, setEditingSourceModal] = useState<SumberData | null>(null);
   const [newSource, setNewSource] = useState({
     id_sumber: null as number | null,
     nama_instansi: '',
@@ -646,6 +660,68 @@ export function AdminClient() {
     setBusy(false);
   }
 
+  async function handleUpdateProvinceModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingProvModal) return;
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('provinsi')
+      .update({
+        kode_peta: editingProvModal.kode_peta.trim(),
+        nama_provinsi: editingProvModal.nama_provinsi.trim(),
+        ibu_kota: editingProvModal.ibu_kota.trim(),
+        pulau: editingProvModal.pulau.trim(),
+        wilayah_dob: editingProvModal.wilayah_dob,
+      })
+      .eq('id_provinsi', editingProvModal.id_provinsi);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'UBAH_PROVINSI',
+        'provinsi',
+        String(editingProvModal.id_provinsi),
+        `Mengubah provinsi ${editingProvModal.nama_provinsi}`
+      );
+      setNotice({ type: 'ok', text: `Provinsi ${editingProvModal.nama_provinsi} berhasil diperbarui.` });
+      setEditingProvModal(null);
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
+  async function handleUpdateSourceModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingSourceModal) return;
+    setBusy(true);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('sumber_data')
+      .update({
+        nama_instansi: editingSourceModal.nama_instansi.trim(),
+        judul_publikasi: editingSourceModal.judul_publikasi.trim(),
+        tahun_publikasi: Number(editingSourceModal.tahun_publikasi),
+        url: editingSourceModal.url.trim(),
+        keterangan: editingSourceModal.keterangan?.trim() || null,
+      })
+      .eq('id_sumber', editingSourceModal.id_sumber);
+    if (error) {
+      setNotice({ type: 'err', text: error.message });
+    } else {
+      await logAdminAction(
+        'UBAH_SUMBER_DATA',
+        'sumber_data',
+        String(editingSourceModal.id_sumber),
+        `Mengubah sumber data: ${editingSourceModal.judul_publikasi}`
+      );
+      setNotice({ type: 'ok', text: 'Sumber data berhasil diperbarui.' });
+      setEditingSourceModal(null);
+      await loadBaseData();
+    }
+    setBusy(false);
+  }
+
   async function handleDeleteSource(s: SumberData) {
     if (!confirm(`Hapus sumber data "${s.judul_publikasi}"? Sumber yang sedang dirujuk data statistik tidak bisa dihapus sebelum referensinya dipindah.`)) return;
     setBusy(true);
@@ -867,6 +943,7 @@ export function AdminClient() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-[var(--signal)]">
@@ -886,18 +963,6 @@ export function AdminClient() {
           Hitung Ulang Semua Skor
         </button>
       </div>
-
-      {notice && (
-        <div
-          className={`mt-4 rounded-xl border px-4 py-3 text-xs font-medium ${
-            notice.type === 'ok'
-              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-              : 'border-rose-500/35 bg-rose-500/10 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
 
       {/* Navigasi Tab Fungsional */}
       <div className="mt-6 flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
@@ -1478,70 +1543,6 @@ export function AdminClient() {
             </div>
           )}
 
-          {editingReport && (
-            <form onSubmit={handleSaveReportContent} className="jp-panel p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-base font-bold text-[var(--ink-primary)]">
-                  Edit Konten Laporan
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setEditingReport(null)}
-                  className="text-xs font-semibold text-[var(--ink-muted)]"
-                >
-                  Batal
-                </button>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <select
-                  value={editingReport.id_provinsi}
-                  onChange={(e) => setEditingReport({ ...editingReport, id_provinsi: Number(e.target.value) })}
-                  className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
-                >
-                  {provinces.map((p) => (
-                    <option key={p.id_provinsi} value={p.id_provinsi}>{p.nama_provinsi}</option>
-                  ))}
-                </select>
-                <select
-                  value={editingReport.id_kategori}
-                  onChange={(e) => setEditingReport({ ...editingReport, id_kategori: Number(e.target.value) })}
-                  className="h-9 border border-[var(--border)] bg-[var(--bg-elevated)] px-2 text-xs"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id_kategori} value={c.id_kategori}>{c.nama_kategori}</option>
-                  ))}
-                </select>
-              </div>
-              <input
-                required
-                minLength={5}
-                value={editingReport.judul}
-                onChange={(e) => setEditingReport({ ...editingReport, judul: e.target.value })}
-                className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
-              />
-              <input
-                value={editingReport.lokasi_detail || ''}
-                onChange={(e) => setEditingReport({ ...editingReport, lokasi_detail: e.target.value })}
-                placeholder="Lokasi spesifik"
-                className="h-9 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
-              />
-              <textarea
-                required
-                minLength={15}
-                rows={3}
-                value={editingReport.deskripsi}
-                onChange={(e) => setEditingReport({ ...editingReport, deskripsi: e.target.value })}
-                className="w-full border border-[var(--border)] bg-[var(--bg-elevated)] p-2.5 text-xs"
-              />
-              <button
-                type="submit"
-                disabled={busy}
-                className="h-9 bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
-              >
-                Simpan Perubahan Laporan
-              </button>
-            </form>
-          )}
         </div>
       )}
 
@@ -1640,17 +1641,7 @@ export function AdminClient() {
                       <span className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() =>
-                            setProvForm({
-                              mode: 'edit',
-                              id_provinsi: String(p.id_provinsi),
-                              kode_peta: p.kode_peta,
-                              nama_provinsi: p.nama_provinsi,
-                              ibu_kota: p.ibu_kota,
-                              pulau: p.pulau,
-                              wilayah_dob: p.wilayah_dob,
-                            })
-                          }
+                          onClick={() => setEditingProvModal({ ...p })}
                           className="px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent)] hover:underline"
                         >
                           Edit
@@ -1820,16 +1811,7 @@ export function AdminClient() {
                     <span className="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setNewSource({
-                            id_sumber: s.id_sumber,
-                            nama_instansi: s.nama_instansi,
-                            judul_publikasi: s.judul_publikasi,
-                            tahun_publikasi: String(s.tahun_publikasi),
-                            url: s.url,
-                            keterangan: s.keterangan || '',
-                          })
-                        }
+                        onClick={() => setEditingSourceModal({ ...s })}
                         className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
                       >
                         Edit
@@ -1979,6 +1961,257 @@ export function AdminClient() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Modal Popup Edit Laporan */}
+      {editingReport && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingReport(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleSaveReportContent}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-3.5"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <h3 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                Edit Konten Laporan
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingReport(null)}
+                className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <select
+                value={editingReport.id_provinsi}
+                onChange={(e) => setEditingReport({ ...editingReport, id_provinsi: Number(e.target.value) })}
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              >
+                {provinces.map((p) => (
+                  <option key={p.id_provinsi} value={p.id_provinsi}>{p.nama_provinsi}</option>
+                ))}
+              </select>
+              <select
+                value={editingReport.id_kategori}
+                onChange={(e) => setEditingReport({ ...editingReport, id_kategori: Number(e.target.value) })}
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              >
+                {categories.map((c) => (
+                  <option key={c.id_kategori} value={c.id_kategori}>{c.nama_kategori}</option>
+                ))}
+              </select>
+            </div>
+            <input
+              required
+              minLength={5}
+              value={editingReport.judul}
+              onChange={(e) => setEditingReport({ ...editingReport, judul: e.target.value })}
+              placeholder="Judul laporan"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <input
+              value={editingReport.lokasi_detail || ''}
+              onChange={(e) => setEditingReport({ ...editingReport, lokasi_detail: e.target.value })}
+              placeholder="Lokasi spesifik"
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <textarea
+              required
+              minLength={15}
+              rows={4}
+              value={editingReport.deskripsi}
+              onChange={(e) => setEditingReport({ ...editingReport, deskripsi: e.target.value })}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingReport(null)}
+                className="h-9 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-9 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+              >
+                Simpan Perubahan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Popup Edit Provinsi */}
+      {editingProvModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingProvModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleUpdateProvinceModal}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-3.5"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <h3 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                Edit Provinsi (Kode {editingProvModal.id_provinsi})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingProvModal(null)}
+                className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                required
+                placeholder="Kode Peta"
+                value={editingProvModal.kode_peta}
+                onChange={(e) => setEditingProvModal({ ...editingProvModal, kode_peta: e.target.value })}
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 font-mono-num text-xs"
+              />
+              <input
+                required
+                placeholder="Pulau"
+                value={editingProvModal.pulau}
+                onChange={(e) => setEditingProvModal({ ...editingProvModal, pulau: e.target.value })}
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              />
+            </div>
+            <input
+              required
+              placeholder="Nama Provinsi"
+              value={editingProvModal.nama_provinsi}
+              onChange={(e) => setEditingProvModal({ ...editingProvModal, nama_provinsi: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <input
+              required
+              placeholder="Ibu Kota"
+              value={editingProvModal.ibu_kota}
+              onChange={(e) => setEditingProvModal({ ...editingProvModal, ibu_kota: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
+              <input
+                type="checkbox"
+                checked={editingProvModal.wilayah_dob}
+                onChange={(e) => setEditingProvModal({ ...editingProvModal, wilayah_dob: e.target.checked })}
+              />
+              Wilayah Pemekaran (DOB)
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingProvModal(null)}
+                className="h-9 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-9 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+              >
+                Perbarui Provinsi
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Popup Edit Sumber Data */}
+      {editingSourceModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingSourceModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleUpdateSourceModal}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-3.5"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <h3 className="font-display text-base font-bold text-[var(--ink-primary)]">
+                Edit Sumber Data (#{editingSourceModal.id_sumber})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingSourceModal(null)}
+                className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              required
+              placeholder="Nama Instansi"
+              value={editingSourceModal.nama_instansi}
+              onChange={(e) => setEditingSourceModal({ ...editingSourceModal, nama_instansi: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <input
+              required
+              placeholder="Judul Publikasi"
+              value={editingSourceModal.judul_publikasi}
+              onChange={(e) => setEditingSourceModal({ ...editingSourceModal, judul_publikasi: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                required
+                value={editingSourceModal.tahun_publikasi}
+                onChange={(e) => setEditingSourceModal({ ...editingSourceModal, tahun_publikasi: Number(e.target.value) })}
+                className="h-10 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              />
+              <input
+                type="url"
+                required
+                value={editingSourceModal.url}
+                onChange={(e) => setEditingSourceModal({ ...editingSourceModal, url: e.target.value })}
+                className="col-span-2 h-10 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+              />
+            </div>
+            <input
+              placeholder="Keterangan singkat (opsional)"
+              value={editingSourceModal.keterangan || ''}
+              onChange={(e) => setEditingSourceModal({ ...editingSourceModal, keterangan: e.target.value })}
+              className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-xs"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingSourceModal(null)}
+                className="h-9 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-9 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)]"
+              >
+                Perbarui Sumber
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

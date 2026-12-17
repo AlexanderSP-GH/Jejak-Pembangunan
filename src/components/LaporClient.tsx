@@ -5,13 +5,19 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Check,
   Clock,
+  Coins,
   Edit3,
+  GraduationCap,
+  HeartPulse,
   ImagePlus,
+  Layers,
   MapPin,
   Send,
   Trash2,
+  Users,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -19,6 +25,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatDateTimeID } from '@/lib/format';
 import { ImageLightbox } from './ImageLightbox';
 import { LocationPinPicker } from './LocationPinPicker';
+import { ToastViewport, type ToastItem } from './Toast';
 import type { GeoFeatureCollection } from './IndonesiaMap';
 import type {
   KategoriIndikator,
@@ -44,10 +51,27 @@ const STATUS_BADGE: Record<StatusLaporan, string> = {
 
 const STEPS = [
   { num: 1, title: 'Jenis Laporan' },
-  { num: 2, title: 'Lokasi dan Foto' },
+  { num: 2, title: 'Lokasi & Foto' },
   { num: 3, title: 'Detail Masalah' },
   { num: 4, title: 'Kirim' },
 ] as const;
+
+function CategoryIcon({ kode }: { kode: string }) {
+  switch (kode) {
+    case 'infrastruktur':
+      return <Building2 className="h-5 w-5" />;
+    case 'kesehatan':
+      return <HeartPulse className="h-5 w-5" />;
+    case 'pendidikan':
+      return <GraduationCap className="h-5 w-5" />;
+    case 'ekonomi_kesejahteraan':
+      return <Coins className="h-5 w-5" />;
+    case 'demografi':
+      return <Users className="h-5 w-5" />;
+    default:
+      return <Layers className="h-5 w-5" />;
+  }
+}
 
 export function LaporClient({ provinces, categories, geojson, initialProvinsi }: LaporClientProps) {
   const [userId, setUserId] = useState<string | null>(null);
@@ -55,11 +79,17 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
   const [reports, setReports] = useState<LaporanMasyarakatRow[]>([]);
   const [histories, setHistories] = useState<Record<string, RiwayatStatusLaporan[]>>({});
 
-  // Wizard step (1..4)
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  // Toast stack
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const pushToast = useCallback((type: 'ok' | 'err', text: string) => {
+    setToasts((prev) => [...prev.slice(-3), { id: Date.now() + Math.random(), type, text }]);
+  }, []);
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
-  // Form state
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Create wizard state (1..4)
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [idProvinsi, setIdProvinsi] = useState<number>(initialProvinsi || provinces[0]?.id_provinsi || 11);
   const [idKategori, setIdKategori] = useState<number>(
     categories.find((c) => c.ikut_skor)?.id_kategori || categories[0]?.id_kategori || 2
@@ -69,18 +99,18 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [deskripsi, setDeskripsi] = useState('');
-
-  // File & drag-and-drop state
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [existingPhotoUrl, setExistingPhotoUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Popup Edit Modal state
+  const [editModalReport, setEditModalReport] = useState<LaporanMasyarakatRow | null>(null);
+  const [editPhotoFile, setEditPhotoFile] = useState<File | null>(null);
+  const [editPhotoPreview, setEditPhotoPreview] = useState<string | null>(null);
 
   // Lightbox state
   const [lightboxData, setLightboxData] = useState<{ src: string; caption: string } | null>(null);
-
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadReports = useCallback(async (uid: string) => {
     const supabase = createClient();
@@ -131,6 +161,16 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
     return () => URL.revokeObjectURL(url);
   }, [photoFile]);
 
+  useEffect(() => {
+    if (!editPhotoFile) {
+      setEditPhotoPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(editPhotoFile);
+    setEditPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [editPhotoFile]);
+
   const activeCategoryName = useMemo(
     () => categories.find((c) => c.id_kategori === idKategori)?.nama_kategori ?? '-',
     [categories, idKategori]
@@ -141,8 +181,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
     [provinces, idProvinsi]
   );
 
-  function resetForm() {
-    setEditingId(null);
+  function resetCreateForm() {
     setStep(1);
     setJudul('');
     setLokasiDetail('');
@@ -150,107 +189,118 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
     setLongitude(null);
     setDeskripsi('');
     setPhotoFile(null);
-    setExistingPhotoUrl(null);
   }
 
-  function handleSelectFile(file: File | null | undefined) {
-    if (!file) return;
+  function validateFile(file: File | null | undefined): File | null {
+    if (!file) return null;
     const allowed = ['image/jpeg', 'image/png', 'image/webp'];
     if (!allowed.includes(file.type)) {
-      setFeedback({ type: 'err', text: 'Format foto harus JPG, PNG, atau WebP.' });
-      return;
+      pushToast('err', 'Format foto harus JPG, PNG, atau WebP.');
+      return null;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setFeedback({ type: 'err', text: 'Ukuran foto maksimal 5 MB.' });
-      return;
+      pushToast('err', 'Ukuran foto maksimal 5 MB.');
+      return null;
     }
-    setFeedback(null);
-    setPhotoFile(file);
+    return file;
   }
 
   function goToNextStep() {
-    setFeedback(null);
     if (step === 3) {
       if (judul.trim().length < 5) {
-        setFeedback({ type: 'err', text: 'Judul laporan minimal 5 karakter.' });
+        pushToast('err', 'Judul laporan minimal 5 karakter.');
         return;
       }
       if (deskripsi.trim().length < 15) {
-        setFeedback({ type: 'err', text: 'Keterangan permasalahan minimal 15 karakter.' });
+        pushToast('err', 'Keterangan permasalahan minimal 15 karakter.');
         return;
       }
     }
     if (step < 4) setStep((s) => (s + 1) as 1 | 2 | 3 | 4);
   }
 
-  async function handleSubmit() {
-    if (!userId) return;
-    setFeedback(null);
-    setSubmitting(true);
+  async function uploadPhotoIfNeeded(file: File | null, fallbackUrl: string | null) {
+    if (!file || !userId) return fallbackUrl;
+    const supabase = createClient();
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const safeName = `${userId}/${Date.now()}.${ext}`;
+    const { error: upErr } = await supabase.storage
+      .from('laporan-foto')
+      .upload(safeName, file, { upsert: true });
+    if (upErr) throw upErr;
+    const { data: pub } = supabase.storage.from('laporan-foto').getPublicUrl(safeName);
+    return pub.publicUrl;
+  }
 
+  async function handleCreateSubmit() {
+    if (!userId) return;
+    setSubmitting(true);
     const supabase = createClient();
     try {
       if (judul.trim().length < 5) throw new Error('Judul laporan minimal 5 karakter.');
       if (deskripsi.trim().length < 15) throw new Error('Keterangan masalah minimal 15 karakter.');
 
-      let finalPhotoUrl = existingPhotoUrl;
-      if (photoFile) {
-        const ext = photoFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-        const safeName = `${userId}/${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage
-          .from('laporan-foto')
-          .upload(safeName, photoFile, { upsert: true });
-        if (upErr) throw upErr;
-        const { data: pub } = supabase.storage.from('laporan-foto').getPublicUrl(safeName);
-        finalPhotoUrl = pub.publicUrl;
-      }
-
+      const finalPhotoUrl = await uploadPhotoIfNeeded(photoFile, null);
       const coordLat = latitude !== null && longitude !== null ? latitude : null;
       const coordLng = latitude !== null && longitude !== null ? longitude : null;
 
-      if (editingId) {
-        const { error } = await supabase
-          .from('laporan_masyarakat')
-          .update({
-            id_provinsi: idProvinsi,
-            id_kategori: idKategori,
-            judul: judul.trim(),
-            lokasi_detail: lokasiDetail.trim() || null,
-            latitude: coordLat,
-            longitude: coordLng,
-            deskripsi: deskripsi.trim(),
-            url_foto: finalPhotoUrl,
-          })
-          .eq('id_laporan', editingId);
-        if (error) throw error;
-        setFeedback({ type: 'ok', text: 'Laporan berhasil diperbarui.' });
-      } else {
-        const { error } = await supabase.from('laporan_masyarakat').insert({
-          id_pengguna: userId,
-          id_provinsi: idProvinsi,
-          id_kategori: idKategori,
-          judul: judul.trim(),
-          lokasi_detail: lokasiDetail.trim() || null,
-          latitude: coordLat,
-          longitude: coordLng,
-          deskripsi: deskripsi.trim(),
-          url_foto: finalPhotoUrl,
-          status_laporan: 'Menunggu',
-        });
-        if (error) throw error;
-        setFeedback({
-          type: 'ok',
-          text: 'Laporan berhasil dikirim dan menunggu verifikasi admin.',
-        });
-      }
+      const { error } = await supabase.from('laporan_masyarakat').insert({
+        id_pengguna: userId,
+        id_provinsi: idProvinsi,
+        id_kategori: idKategori,
+        judul: judul.trim(),
+        lokasi_detail: lokasiDetail.trim() || null,
+        latitude: coordLat,
+        longitude: coordLng,
+        deskripsi: deskripsi.trim(),
+        url_foto: finalPhotoUrl,
+        status_laporan: 'Menunggu',
+      });
+      if (error) throw error;
 
-      resetForm();
+      pushToast('ok', 'Laporan berhasil dikirim dan menunggu verifikasi admin.');
+      resetCreateForm();
       await loadReports(userId);
     } catch (err: unknown) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Gagal menyimpan laporan.',
-      });
+      pushToast('err', err instanceof Error ? err.message : 'Gagal mengirim laporan.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleSaveEditModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId || !editModalReport) return;
+    setSubmitting(true);
+    const supabase = createClient();
+    try {
+      if (editModalReport.judul.trim().length < 5) throw new Error('Judul minimal 5 karakter.');
+      if (editModalReport.deskripsi.trim().length < 15) throw new Error('Deskripsi minimal 15 karakter.');
+
+      const finalPhotoUrl = await uploadPhotoIfNeeded(editPhotoFile, editModalReport.url_foto);
+      const hasCoords = editModalReport.latitude !== null && editModalReport.longitude !== null;
+
+      const { error } = await supabase
+        .from('laporan_masyarakat')
+        .update({
+          id_provinsi: editModalReport.id_provinsi,
+          id_kategori: editModalReport.id_kategori,
+          judul: editModalReport.judul.trim(),
+          lokasi_detail: editModalReport.lokasi_detail?.trim() || null,
+          latitude: hasCoords ? editModalReport.latitude : null,
+          longitude: hasCoords ? editModalReport.longitude : null,
+          deskripsi: editModalReport.deskripsi.trim(),
+          url_foto: finalPhotoUrl,
+        })
+        .eq('id_laporan', editModalReport.id_laporan);
+
+      if (error) throw error;
+      pushToast('ok', 'Perubahan laporan berhasil disimpan.');
+      setEditModalReport(null);
+      setEditPhotoFile(null);
+      await loadReports(userId);
+    } catch (err: unknown) {
+      pushToast('err', err instanceof Error ? err.message : 'Gagal memperbarui laporan.');
     } finally {
       setSubmitting(false);
     }
@@ -263,27 +313,11 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
     const supabase = createClient();
     const { error } = await supabase.from('laporan_masyarakat').delete().eq('id_laporan', idLaporan);
     if (error) {
-      setFeedback({ type: 'err', text: error.message });
+      pushToast('err', error.message);
     } else {
-      if (editingId === idLaporan) resetForm();
-      setFeedback({ type: 'ok', text: 'Laporan berhasil dihapus.' });
+      pushToast('ok', 'Laporan berhasil dihapus.');
       await loadReports(userId);
     }
-  }
-
-  function startEdit(rep: LaporanMasyarakatRow) {
-    setEditingId(rep.id_laporan);
-    setIdProvinsi(rep.id_provinsi);
-    setIdKategori(rep.id_kategori);
-    setJudul(rep.judul);
-    setLokasiDetail(rep.lokasi_detail || '');
-    setLatitude(rep.latitude !== null ? Number(rep.latitude) : null);
-    setLongitude(rep.longitude !== null ? Number(rep.longitude) : null);
-    setDeskripsi(rep.deskripsi);
-    setExistingPhotoUrl(rep.url_foto);
-    setPhotoFile(null);
-    setStep(1);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   if (checkingAuth) {
@@ -294,10 +328,10 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
     );
   }
 
-  const shownPreviewSrc = photoPreviewUrl || existingPhotoUrl;
-
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+
       <div className="border-b border-[var(--border)] pb-5">
         <h1 className="font-display text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
           Laporan Permasalahan Pembangunan
@@ -305,7 +339,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
       </div>
 
       {!userId ? (
-        <div className="jp-panel mt-6 p-8 text-center">
+        <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-10 text-center shadow-sm">
           <h2 className="font-display text-xl font-bold text-[var(--ink-primary)]">
             Masuk untuk Mengirim &amp; Memantau Laporan
           </h2>
@@ -313,81 +347,83 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
             Setiap laporan terhubung dengan akun pelapor untuk menjaga akuntabilitas dan riwayat
             tindak lanjut.
           </p>
-          <div className="mt-5 flex justify-center gap-3">
+          <div className="mt-6 flex justify-center">
             <Link
               href="/masuk?lanjut=/lapor"
-              className="inline-flex h-10 items-center bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+              className="inline-flex h-11 items-center rounded-xl bg-[var(--accent)] px-6 text-sm font-semibold text-[var(--accent-ink)] shadow-sm transition-colors hover:bg-[var(--accent-hover)]"
             >
               Masuk / Daftar
             </Link>
           </div>
         </div>
       ) : (
-        <div className="mt-6 grid gap-8 lg:grid-cols-12">
-          {/* Wizard 4 Langkah Pelaporan */}
+        <div className="mt-7 grid gap-8 lg:grid-cols-12">
+          {/* Formulir 4 Langkah dengan UI Modern & Fleksibel */}
           <div className="lg:col-span-6">
-            <div className="jp-panel p-5 sm:p-6">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
-                <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
-                  {editingId ? 'Edit Laporan' : 'Buat Laporan Baru'}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-6 shadow-sm sm:p-7">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl font-bold text-[var(--ink-primary)]">
+                  Buat Laporan Baru
                 </h2>
-                {editingId && (
-                  <button
-                    type="button"
-                    onClick={resetForm}
-                    className="text-xs font-semibold text-[var(--signal)] hover:underline"
-                  >
-                    Batal Ubah
-                  </button>
-                )}
+                <span className="rounded-full bg-[var(--bg-subtle)] px-3 py-1 font-mono-num text-xs font-semibold text-[var(--ink-secondary)]">
+                  Langkah {step} / 4
+                </span>
               </div>
 
-              {/* Stepper 1-4 */}
-              <div className="mt-4 grid grid-cols-4 border border-[var(--border)] bg-[var(--bg-canvas)] divide-x divide-[var(--border)]">
-                {STEPS.map((st) => {
-                  const isActive = step === st.num;
-                  const isPassed = step > st.num;
-                  return (
-                    <button
-                      key={st.num}
-                      type="button"
-                      onClick={() => setStep(st.num)}
-                      className={`px-2 py-2.5 text-left transition-colors ${
-                        isActive
-                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                          : isPassed
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]'
-                      }`}
-                    >
-                      <div className="font-mono-num text-[10px] font-bold uppercase">
-                        Langkah {st.num}
-                      </div>
-                      <div className="truncate text-[11px] font-semibold">{st.title}</div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {feedback && (
-                <div
-                  className={`mt-4 border-l-4 px-3.5 py-2.5 text-xs ${
-                    feedback.type === 'ok'
-                      ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                      : 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                  }`}
-                >
-                  {feedback.text}
+              {/* Fluid Pill Stepper dengan Garis Progres */}
+              <div className="relative mt-6">
+                <div className="absolute left-4 right-4 top-4 h-0.5 bg-[var(--border)]" aria-hidden="true">
+                  <div
+                    className="h-full bg-[var(--accent)] transition-all duration-300"
+                    style={{ width: `${((step - 1) / 3) * 100}%` }}
+                  />
                 </div>
-              )}
+                <div className="relative grid grid-cols-4 gap-2">
+                  {STEPS.map((st) => {
+                    const isActive = step === st.num;
+                    const isPassed = step > st.num;
+                    return (
+                      <button
+                        key={st.num}
+                        type="button"
+                        onClick={() => setStep(st.num)}
+                        className="group flex flex-col items-center text-center focus:outline-none"
+                      >
+                        <span
+                          className={`flex h-8 w-8 items-center justify-center rounded-full border-2 font-mono-num text-xs font-bold transition-all ${
+                            isActive
+                              ? 'scale-110 border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                              : isPassed
+                                ? 'border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)]'
+                                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--ink-muted)] group-hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          {isPassed ? <Check className="h-3.5 w-3.5" /> : st.num}
+                        </span>
+                        <span
+                          className={`mt-2 text-[11px] font-semibold leading-tight ${
+                            isActive
+                              ? 'text-[var(--ink-primary)]'
+                              : isPassed
+                                ? 'text-[var(--accent)]'
+                                : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {st.title}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* LANGKAH 1: JENIS LAPORAN */}
               {step === 1 && (
-                <div className="mt-5 space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
-                    1. Pilih Kategori Jenis Laporan
+                <div className="mt-7 space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Pilih Kategori Jenis Laporan
                   </p>
-                  <div className="grid gap-2.5">
+                  <div className="grid gap-3">
                     {categories.map((cat) => {
                       const selected = idKategori === cat.id_kategori;
                       return (
@@ -395,21 +431,38 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                           key={cat.id_kategori}
                           type="button"
                           onClick={() => setIdKategori(cat.id_kategori)}
-                          className={`flex items-start justify-between border p-3.5 text-left transition-colors ${
+                          className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all ${
                             selected
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]/60'
-                              : 'border-[var(--border)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]'
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 ring-1 ring-[var(--accent)]'
+                              : 'border-[var(--border)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)]'
                           }`}
                         >
-                          <div>
+                          <span
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                              selected
+                                ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                            }`}
+                          >
+                            <CategoryIcon kode={cat.kode_kategori} />
+                          </span>
+                          <div className="min-w-0 flex-1">
                             <div className="font-display text-sm font-bold text-[var(--ink-primary)]">
                               {cat.nama_kategori}
                             </div>
-                            <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+                            <p className="mt-0.5 line-clamp-2 text-xs text-[var(--ink-secondary)]">
                               {cat.deskripsi}
                             </p>
                           </div>
-                          {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />}
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                              selected
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                                : 'border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {selected && <Check className="h-3 w-3" />}
+                          </span>
                         </button>
                       );
                     })}
@@ -419,20 +472,16 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
 
               {/* LANGKAH 2: LOKASI DAN FOTO */}
               {step === 2 && (
-                <div className="mt-5 space-y-5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
-                    2. Lokasi, Titik Koordinat, dan Foto Kondisi
-                  </p>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
+                <div className="mt-7 space-y-5">
+                  <div className="grid gap-3.5 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                      <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-primary)]">
                         Provinsi
                       </label>
                       <select
                         value={idProvinsi}
                         onChange={(e) => setIdProvinsi(Number(e.target.value))}
-                        className="h-10 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
+                        className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)]"
                       >
                         {provinces.map((p) => (
                           <option key={p.id_provinsi} value={p.id_provinsi}>
@@ -443,7 +492,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                      <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-primary)]">
                         Lokasi Spesifik (Opsional)
                       </label>
                       <input
@@ -452,7 +501,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                         value={lokasiDetail}
                         onChange={(e) => setLokasiDetail(e.target.value)}
                         placeholder="Kabupaten/Kota, Kecamatan, Desa"
-                        className="h-10 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
+                        className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm text-[var(--ink-primary)]"
                       />
                     </div>
                   </div>
@@ -483,52 +532,58 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                       onDrop={(e) => {
                         e.preventDefault();
                         setIsDragging(false);
-                        handleSelectFile(e.dataTransfer.files?.[0]);
+                        const f = validateFile(e.dataTransfer.files?.[0]);
+                        if (f) setPhotoFile(f);
                       }}
-                      className={`border-2 border-dashed p-5 text-center transition-colors ${
+                      className={`rounded-2xl border-2 border-dashed p-6 text-center transition-all ${
                         isDragging
                           ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-                          : 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
+                          : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:border-[var(--accent)]'
                       }`}
                     >
-                      <ImagePlus className="mx-auto h-6 w-6 text-[var(--accent)]" />
-                      <p className="mt-2 text-xs font-semibold text-[var(--ink-primary)]">
+                      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                        <ImagePlus className="h-5 w-5" />
+                      </div>
+                      <p className="mt-2.5 text-xs font-semibold text-[var(--ink-primary)]">
                         Seret dan lepaskan foto ke area ini
                       </p>
                       <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-                        atau klik tombol di bawah untuk memilih file dari perangkat
+                        atau pilih langsung dari galeri perangkat Anda
                       </p>
-                      <label className="mt-3 inline-flex cursor-pointer items-center border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]">
+                      <label className="mt-3 inline-flex cursor-pointer items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-1.5 text-xs font-semibold text-[var(--ink-primary)] shadow-sm transition-colors hover:border-[var(--accent)]">
                         Pilih File Foto
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
-                          onChange={(e) => handleSelectFile(e.target.files?.[0])}
+                          onChange={(e) => {
+                            const f = validateFile(e.target.files?.[0]);
+                            if (f) setPhotoFile(f);
+                          }}
                           className="hidden"
                         />
                       </label>
                     </div>
 
-                    {shownPreviewSrc && (
-                      <div className="mt-3 flex items-center justify-between border border-[var(--border)] bg-[var(--bg-canvas)] p-2">
+                    {photoPreviewUrl && (
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5">
                         <button
                           type="button"
                           onClick={() =>
                             setLightboxData({
-                              src: shownPreviewSrc,
+                              src: photoPreviewUrl,
                               caption: photoFile ? photoFile.name : 'Foto Laporan',
                             })
                           }
-                          className="group relative flex items-center gap-3 text-left"
+                          className="group flex items-center gap-3 text-left"
                         >
                           <img
-                            src={shownPreviewSrc}
+                            src={photoPreviewUrl}
                             alt="Pratinjau foto kondisi"
-                            className="h-14 w-20 border border-[var(--border)] object-cover"
+                            className="h-14 w-20 rounded-lg border border-[var(--border)] object-cover"
                           />
                           <div className="text-xs">
                             <div className="font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)]">
-                              {photoFile ? photoFile.name : 'Foto terpasang'}
+                              {photoFile?.name}
                             </div>
                             <div className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)]">
                               <ZoomIn className="h-3 w-3" />
@@ -538,11 +593,8 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setPhotoFile(null);
-                            setExistingPhotoUrl(null);
-                          }}
-                          className="p-1.5 text-[var(--ink-muted)] hover:text-rose-600"
+                          onClick={() => setPhotoFile(null)}
+                          className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-rose-500/10 hover:text-rose-600"
                           aria-label="Hapus foto"
                         >
                           <X className="h-4 w-4" />
@@ -555,12 +607,9 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
 
               {/* LANGKAH 3: DETAIL MASALAH */}
               {step === 3 && (
-                <div className="mt-5 space-y-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
-                    3. Detail Masalah
-                  </p>
+                <div className="mt-7 space-y-4">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                    <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-primary)]">
                       Judul Laporan
                     </label>
                     <input
@@ -571,13 +620,18 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                       value={judul}
                       onChange={(e) => setJudul(e.target.value)}
                       placeholder="Contoh: Jalan penghubung kecamatan rusak berat"
-                      className="h-10 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
+                      className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-4 text-sm text-[var(--ink-primary)]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
-                      Keterangan / Deskripsi Permasalahan
-                    </label>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label className="text-xs font-semibold text-[var(--ink-primary)]">
+                        Keterangan Permasalahan
+                      </label>
+                      <span className="font-mono-num text-[11px] text-[var(--ink-muted)]">
+                        {deskripsi.trim().length} karakter (min. 15)
+                      </span>
+                    </div>
                     <textarea
                       required
                       minLength={15}
@@ -585,7 +639,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                       value={deskripsi}
                       onChange={(e) => setDeskripsi(e.target.value)}
                       placeholder="Jelaskan kondisi di lapangan, dampak terhadap warga, dan kebutuhan perbaikan..."
-                      className="w-full border border-[var(--border)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--ink-primary)]"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4 text-sm leading-relaxed text-[var(--ink-primary)]"
                     />
                   </div>
                 </div>
@@ -593,57 +647,59 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
 
               {/* LANGKAH 4: KONFIRMASI & KIRIM */}
               {step === 4 && (
-                <div className="mt-5 space-y-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
-                    4. Ringkasan dan Kirim Laporan
+                <div className="mt-7 space-y-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Ringkasan Laporan
                   </p>
-                  <div className="divide-y divide-[var(--border)] border border-[var(--border)] bg-[var(--bg-canvas)] text-xs">
-                    <div className="flex justify-between px-3.5 py-2.5">
-                      <span className="text-[var(--ink-muted)]">Jenis Laporan</span>
-                      <span className="font-semibold text-[var(--ink-primary)]">
+                  <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)] p-4 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 font-semibold text-[var(--accent)]">
                         {activeCategoryName}
                       </span>
-                    </div>
-                    <div className="flex justify-between px-3.5 py-2.5">
-                      <span className="text-[var(--ink-muted)]">Provinsi</span>
-                      <span className="font-semibold text-[var(--ink-primary)]">
+                      <span className="rounded-full bg-[var(--bg-subtle)] px-3 py-1 font-semibold text-[var(--ink-primary)]">
                         {activeProvinceName}
                       </span>
                     </div>
-                    <div className="flex justify-between px-3.5 py-2.5">
-                      <span className="text-[var(--ink-muted)]">Lokasi Spesifik</span>
-                      <span className="text-right text-[var(--ink-primary)]">
-                        {lokasiDetail.trim() || '-'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between px-3.5 py-2.5">
-                      <span className="text-[var(--ink-muted)]">Titik Koordinat</span>
-                      <span className="font-mono-num text-[var(--accent)]">
-                        {latitude !== null && longitude !== null
-                          ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
-                          : 'Belum ditandai'}
-                      </span>
-                    </div>
-                    <div className="px-3.5 py-2.5">
-                      <div className="text-[var(--ink-muted)]">Judul dan Keterangan</div>
-                      <div className="mt-1 font-bold text-[var(--ink-primary)]">
-                        {judul.trim() || '(Belum diisi)'}
+
+                    <div>
+                      <div className="font-display text-base font-bold text-[var(--ink-primary)]">
+                        {judul.trim() || '(Judul belum diisi)'}
                       </div>
-                      <p className="mt-1 whitespace-pre-line text-[var(--ink-secondary)]">
-                        {deskripsi.trim() || '(Belum diisi)'}
+                      <p className="mt-1 whitespace-pre-line leading-relaxed text-[var(--ink-secondary)]">
+                        {deskripsi.trim() || '(Keterangan belum diisi)'}
                       </p>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3 text-[11px] text-[var(--ink-secondary)]">
+                      <span>Lokasi: {lokasiDetail.trim() || '-'}</span>
+                      <span className="inline-flex items-center gap-1 font-mono-num text-[var(--accent)]">
+                        <MapPin className="h-3.5 w-3.5" />
+                        {latitude !== null && longitude !== null
+                          ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
+                          : 'Tanpa pin koordinat'}
+                      </span>
+                    </div>
+
+                    {photoPreviewUrl && (
+                      <div className="pt-1">
+                        <img
+                          src={photoPreviewUrl}
+                          alt="Pratinjau lampiran"
+                          className="max-h-36 rounded-xl border border-[var(--border)] object-cover"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
               {/* Navigasi Wizard */}
-              <div className="mt-6 flex items-center justify-between border-t border-[var(--border)] pt-4">
+              <div className="mt-7 flex items-center justify-between border-t border-[var(--border)] pt-5">
                 <button
                   type="button"
                   disabled={step === 1}
                   onClick={() => setStep((s) => Math.max(1, s - 1) as 1 | 2 | 3 | 4)}
-                  className="inline-flex h-10 items-center gap-1.5 border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-40"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-40"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Sebelumnya
@@ -653,7 +709,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                   <button
                     type="button"
                     onClick={goToNextStep}
-                    className="inline-flex h-10 items-center gap-1.5 bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-ink)] shadow-sm transition-colors hover:bg-[var(--accent-hover)]"
                   >
                     Lanjut
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -662,11 +718,11 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={handleSubmit}
-                    className="inline-flex h-10 items-center gap-2 bg-[var(--signal)] px-6 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                    onClick={handleCreateSubmit}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--signal)] px-6 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    {submitting ? 'Mengirim...' : editingId ? 'Simpan Perubahan' : 'Kirim Laporan'}
+                    {submitting ? 'Mengirim...' : 'Kirim Laporan'}
                   </button>
                 )}
               </div>
@@ -676,16 +732,16 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
           {/* Daftar Laporan Saya */}
           <div className="lg:col-span-6">
             <div className="flex items-baseline justify-between border-b border-[var(--border)] pb-3">
-              <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
+              <h2 className="font-display text-xl font-bold text-[var(--ink-primary)]">
                 Laporan Saya ({reports.length})
               </h2>
               <span className="text-xs text-[var(--ink-muted)]">
-                Dapat diubah atau dihapus saat status Menunggu
+                Dapat diedit atau dihapus saat status Menunggu
               </span>
             </div>
 
             {reports.length === 0 ? (
-              <div className="border-b border-[var(--border)] bg-[var(--bg-surface)] p-8 text-center text-sm text-[var(--ink-muted)]">
+              <div className="mt-4 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--ink-muted)]">
                 Anda belum memiliki laporan. Gunakan formulir 4 langkah di samping untuk mengirim
                 laporan kondisi pembangunan.
               </div>
@@ -694,12 +750,15 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                 {reports.map((rep) => {
                   const hist = histories[rep.id_laporan] ?? [];
                   return (
-                    <article key={rep.id_laporan} className="jp-panel p-5">
+                    <article
+                      key={rep.id_laporan}
+                      className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-sm transition-shadow hover:shadow-md"
+                    >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span
-                              className={`inline-flex items-center border px-2 py-0.5 text-[11px] font-semibold ${
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                                 STATUS_BADGE[rep.status_laporan]
                               }`}
                             >
@@ -710,7 +769,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                             </span>
                             <span className="text-[var(--ink-muted)]">| {rep.nama_kategori}</span>
                           </div>
-                          <h3 className="font-display mt-1.5 text-base font-bold text-[var(--ink-primary)]">
+                          <h3 className="font-display mt-2 text-base font-bold text-[var(--ink-primary)]">
                             {rep.judul}
                           </h3>
                         </div>
@@ -719,8 +778,11 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => startEdit(rep)}
-                              className="inline-flex h-8 items-center gap-1 border border-[var(--border)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                              onClick={() => {
+                                setEditPhotoFile(null);
+                                setEditModalReport({ ...rep });
+                              }}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                               Edit
@@ -728,7 +790,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                             <button
                               type="button"
                               onClick={() => handleDelete(rep.id_laporan)}
-                              className="inline-flex h-8 items-center gap-1 border border-[var(--border)] px-2.5 text-xs font-medium text-rose-600 hover:border-rose-500/40"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-rose-600 hover:border-rose-500/40 hover:bg-rose-500/5"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               Hapus
@@ -738,10 +800,10 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                       </div>
 
                       {(rep.lokasi_detail || (rep.latitude !== null && rep.longitude !== null)) && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-[var(--ink-muted)]">
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[var(--ink-muted)]">
                           {rep.lokasi_detail && <span>Lokasi: {rep.lokasi_detail}</span>}
                           {rep.latitude !== null && rep.longitude !== null && (
-                            <span className="inline-flex items-center gap-1 font-mono-num text-[var(--accent)]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)]/60 px-2.5 py-0.5 font-mono-num text-[11px] font-medium text-[var(--accent)]">
                               <MapPin className="h-3 w-3" />
                               {Number(rep.latitude).toFixed(5)}, {Number(rep.longitude).toFixed(5)}
                             </span>
@@ -749,7 +811,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                         </div>
                       )}
 
-                      <p className="mt-2 whitespace-pre-line text-sm text-[var(--ink-secondary)]">
+                      <p className="mt-2.5 whitespace-pre-line text-sm leading-relaxed text-[var(--ink-secondary)]">
                         {rep.deskripsi}
                       </p>
 
@@ -763,14 +825,14 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                                 caption: `${rep.judul} (${rep.nama_provinsi})`,
                               })
                             }
-                            className="group relative inline-block overflow-hidden border border-[var(--border)]"
+                            className="group relative inline-block overflow-hidden rounded-xl border border-[var(--border)]"
                           >
                             <img
                               src={rep.url_foto}
                               alt={`Foto laporan ${rep.judul}`}
                               className="max-h-48 object-cover transition-transform duration-200 group-hover:scale-105"
                             />
-                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 bg-black/75 px-2 py-1 text-[10px] font-semibold text-white">
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-semibold text-white">
                               <ZoomIn className="h-3 w-3" />
                               Perbesar
                             </span>
@@ -779,7 +841,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                       )}
 
                       {rep.catatan_tindak_lanjut && (
-                        <div className="mt-3 border-l-2 border-[var(--accent)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs">
+                        <div className="mt-3 rounded-xl border-l-4 border-[var(--accent)] bg-[var(--bg-subtle)] px-4 py-3 text-xs">
                           <span className="font-semibold text-[var(--ink-primary)]">
                             Catatan Tindak Lanjut Admin:
                           </span>{' '}
@@ -790,7 +852,7 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
                       )}
 
                       {hist.length > 0 && (
-                        <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+                        <div className="mt-3.5 border-t border-[var(--border)] pt-3">
                           <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                             <Clock className="h-3 w-3" />
                             Riwayat Status
@@ -817,6 +879,169 @@ export function LaporClient({ provinces, categories, geojson, initialProvinsi }:
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Popup Modal Edit Laporan */}
+      {editModalReport && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Laporan"
+          onClick={() => setEditModalReport(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleSaveEditModal}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <h3 className="font-display text-lg font-bold text-[var(--ink-primary)]">
+                Edit Laporan Saya
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditModalReport(null)}
+                className="rounded-lg p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)]"
+                aria-label="Tutup popup edit"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                  Jenis Laporan
+                </label>
+                <select
+                  value={editModalReport.id_kategori}
+                  onChange={(e) =>
+                    setEditModalReport({ ...editModalReport, id_kategori: Number(e.target.value) })
+                  }
+                  className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id_kategori} value={c.id_kategori}>
+                      {c.nama_kategori}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                  Provinsi
+                </label>
+                <select
+                  value={editModalReport.id_provinsi}
+                  onChange={(e) =>
+                    setEditModalReport({ ...editModalReport, id_provinsi: Number(e.target.value) })
+                  }
+                  className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm"
+                >
+                  {provinces.map((p) => (
+                    <option key={p.id_provinsi} value={p.id_provinsi}>
+                      {p.nama_provinsi}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                Judul Laporan
+              </label>
+              <input
+                required
+                minLength={5}
+                maxLength={200}
+                value={editModalReport.judul}
+                onChange={(e) => setEditModalReport({ ...editModalReport, judul: e.target.value })}
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                Lokasi Spesifik
+              </label>
+              <input
+                value={editModalReport.lokasi_detail || ''}
+                onChange={(e) =>
+                  setEditModalReport({ ...editModalReport, lokasi_detail: e.target.value })
+                }
+                placeholder="Kabupaten/Kota, Kecamatan, Desa"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-sm"
+              />
+            </div>
+
+            <LocationPinPicker
+              geojson={geojson}
+              selectedProvinsiId={editModalReport.id_provinsi}
+              latitude={editModalReport.latitude !== null ? Number(editModalReport.latitude) : null}
+              longitude={editModalReport.longitude !== null ? Number(editModalReport.longitude) : null}
+              onChangeCoords={(lat, lng) =>
+                setEditModalReport({ ...editModalReport, latitude: lat, longitude: lng })
+              }
+            />
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                Keterangan Permasalahan
+              </label>
+              <textarea
+                required
+                minLength={15}
+                rows={4}
+                value={editModalReport.deskripsi}
+                onChange={(e) =>
+                  setEditModalReport({ ...editModalReport, deskripsi: e.target.value })
+                }
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
+                Ganti Foto Kondisi (Opsional)
+              </label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const f = validateFile(e.target.files?.[0]);
+                  if (f) setEditPhotoFile(f);
+                }}
+                className="text-xs text-[var(--ink-secondary)]"
+              />
+              {(editPhotoPreview || editModalReport.url_foto) && (
+                <img
+                  src={editPhotoPreview || editModalReport.url_foto!}
+                  alt="Foto laporan"
+                  className="mt-2 max-h-32 rounded-xl border border-[var(--border)] object-cover"
+                />
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+              <button
+                type="button"
+                onClick={() => setEditModalReport(null)}
+                className="h-10 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="h-10 rounded-xl bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
+              >
+                {submitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
