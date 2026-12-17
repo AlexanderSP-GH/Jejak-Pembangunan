@@ -325,7 +325,7 @@ TABEL_PEMBANGUNAN_UNF (
 
 Contoh baris UNF pada **Aceh** dan **Papua Pegunungan**:
 - `11 | Aceh | Banda Aceh | Sumatera | 2024, 2025 | { (panjang_jalan, 25970, Estimasi, {BPS, Statistik Transportasi}), (penduduk_miskin, 14.23, Tersedia, {BPS}), ... } | 71.15 | #12 | ...`
-- `95 | Papua Pegunungan | Wamena | Papua | 2025 | { (panjang_jalan, NULL, Belum Tersedia, {BPS}), (penduduk_miskin, 30.03, Tersedia, {BPS}), ... } | 7.71 | #38 | ...`
+- `95 | Papua Pegunungan | Wamena | Papua | 2025 | { (panjang_jalan, 3901, Tersedia, {BPS}), (penduduk_miskin, 30.03, Tersedia, {BPS}), ... } | 26.17 | #38 | ...`
 
 **Masalah pada UNF:**
 - **Redundansi tinggi**: Nama provinsi, ibu kota, kategori, satuan, definisi benchmark, dan nama instansi sumber berulang ratusan kali.
@@ -439,20 +439,20 @@ Output nyata:
 
 | id_provinsi | nama_provinsi | tahun | nama_indikator | nilai | status_ketersediaan | nama_instansi |
 |---|---|---|---|---|---|---|
-| 11 | Aceh | 2024 | Jumlah Fasilitas Kesehatan | 452.0000 | Tersedia | BPS & Kementerian Kesehatan RI |
-| 11 | Aceh | 2024 | Panjang Jalan | 25970.0000 | Estimasi | BPS & Kementerian Pekerjaan Umum |
+| 11 | Aceh | 2024 | Jumlah Fasilitas Kesehatan | 452.0000 | Tersedia | BPS dan Kementerian Kesehatan RI |
+| 11 | Aceh | 2024 | Panjang Jalan | 25970.0000 | Estimasi | BPS dan Kementerian Pekerjaan Umum |
 | 11 | Aceh | 2024 | PDRB per Kapita | 43782.0000 | Tersedia | Badan Pusat Statistik (BPS) |
 | 11 | Aceh | 2024 | Persentase Penduduk Miskin | 14.2300 | Tersedia | Badan Pusat Statistik (BPS) |
-| 11 | Aceh | 2025 | Jumlah Fasilitas Kesehatan | `NULL` | Belum Tersedia | BPS & Kementerian Kesehatan RI |
-| 11 | Aceh | 2025 | Panjang Jalan | `NULL` | Belum Tersedia | BPS & Kementerian Pekerjaan Umum |
+| 11 | Aceh | 2025 | Jumlah Fasilitas Kesehatan | 452.0000 | Tersedia | BPS dan Kementerian Kesehatan RI |
+| 11 | Aceh | 2025 | Panjang Jalan | 23874.0000 | Tersedia | BPS dan Kementerian Pekerjaan Umum |
 | 11 | Aceh | 2025 | PDRB per Kapita | 45770.0000 | Tersedia | Badan Pusat Statistik (BPS) |
 | 11 | Aceh | 2025 | Persentase Penduduk Miskin | 12.8400 | Tersedia | Badan Pusat Statistik (BPS) |
-| 95 | Papua Pegunungan | 2024 | Jumlah Fasilitas Kesehatan | 191.0000 | Tersedia | BPS & Kementerian Kesehatan RI |
-| 95 | Papua Pegunungan | 2024 | Panjang Jalan | 2617.0000 | Estimasi | BPS & Kementerian Pekerjaan Umum |
+| 95 | Papua Pegunungan | 2024 | Jumlah Fasilitas Kesehatan | 191.0000 | Tersedia | BPS dan Kementerian Kesehatan RI |
+| 95 | Papua Pegunungan | 2024 | Panjang Jalan | 2617.0000 | Estimasi | BPS dan Kementerian Pekerjaan Umum |
 | 95 | Papua Pegunungan | 2024 | PDRB per Kapita | 18105.0000 | Tersedia | Badan Pusat Statistik (BPS) |
 | 95 | Papua Pegunungan | 2024 | Persentase Penduduk Miskin | 32.9700 | Tersedia | Badan Pusat Statistik (BPS) |
-| 95 | Papua Pegunungan | 2025 | Jumlah Fasilitas Kesehatan | `NULL` | Belum Tersedia | BPS & Kementerian Kesehatan RI |
-| 95 | Papua Pegunungan | 2025 | Panjang Jalan | `NULL` | Belum Tersedia | BPS & Kementerian Pekerjaan Umum |
+| 95 | Papua Pegunungan | 2025 | Jumlah Fasilitas Kesehatan | 191.0000 | Tersedia | BPS dan Kementerian Kesehatan RI |
+| 95 | Papua Pegunungan | 2025 | Panjang Jalan | 3901.0000 | Tersedia | BPS dan Kementerian Pekerjaan Umum |
 | 95 | Papua Pegunungan | 2025 | PDRB per Kapita | 19111.0000 | Tersedia | Badan Pusat Statistik (BPS) |
 | 95 | Papua Pegunungan | 2025 | Persentase Penduduk Miskin | 30.0300 | Tersedia | Badan Pusat Statistik (BPS) |
 
@@ -467,26 +467,28 @@ Output nyata:
 | 2024 | 3 | Kepulauan Riau | 78.70 | 100.00 | Layak Penuh |
 | 2024 | 4 | Sulawesi Tengah | 78.04 | 100.00 | Layak Penuh |
 | 2024 | 5 | Sulawesi Tenggara | 76.53 | 100.00 | Layak Penuh |
-| 2025 | 1 | Kalimantan Utara | 85.70 | 77.78 | Parsial |
-| 2025 | 2 | Riau | 83.81 | 77.78 | Parsial |
-| 2025 | 3 | Sulawesi Tengah | 80.43 | 77.78 | Parsial |
-| 2025 | 4 | Kepulauan Riau | 80.14 | 77.78 | Parsial |
-| 2025 | 5 | Maluku Utara | 79.67 | 77.78 | Parsial |
+| 2025 | 1 | Sulawesi Utara | 83.26 | 100.00 | Layak Penuh |
+| 2025 | 2 | Kalimantan Utara | 82.29 | 100.00 | Layak Penuh |
+| 2025 | 3 | Sulawesi Tengah | 81.08 | 100.00 | Layak Penuh |
+| 2025 | 4 | Kepulauan Riau | 80.96 | 100.00 | Layak Penuh |
+| 2025 | 5 | Maluku Utara | 79.60 | 100.00 | Layak Penuh |
 
-**b. `v_skor_kategori_provinsi` (DKI Jakarta & Papua Pegunungan — menunjukkan data parsial & `NULL` Kesehatan 2025):**
+**b. `v_skor_kategori_provinsi` (Kalimantan Utara, Sulawesi Utara & Papua Pegunungan 2025):**
 
-| nama_provinsi | tahun | nama_kategori | bobot_digunakan | skor_kategori | kelengkapan_kategori_persen | status_kategori |
-|---|---|---|---|---|---|---|
-| DKI Jakarta | 2024 | Infrastruktur | 1.0000 | 98.73 | 100.00 | Lengkap |
-| DKI Jakarta | 2024 | Kesehatan | 1.0000 | 13.52 | 100.00 | Lengkap |
-| DKI Jakarta | 2024 | Pendidikan | 1.0000 | 10.70 | 100.00 | Lengkap |
-| DKI Jakarta | 2024 | Ekonomi dan Kesejahteraan | 1.0000 | 92.26 | 100.00 | Lengkap |
-| DKI Jakarta | 2025 | Infrastruktur | 0.7500 | 99.86 | 66.67 | Parsial |
-| DKI Jakarta | 2025 | Kesehatan | 0.0000 | `NULL` | 0.00 | Tidak Cukup |
-| Papua Pegunungan | 2025 | Infrastruktur | 0.7500 | 0.00 | 66.67 | Parsial |
-| Papua Pegunungan | 2025 | Kesehatan | 0.0000 | `NULL` | 0.00 | Tidak Cukup |
-| Papua Pegunungan | 2025 | Pendidikan | 1.0000 | 30.84 | 100.00 | Lengkap |
-| Papua Pegunungan | 2025 | Ekonomi dan Kesejahteraan | 1.0000 | 0.00 | 100.00 | Lengkap |
+| nama_provinsi | tahun | nama_kategori | bobot_digunakan | skor_kategori | status_kategori |
+|---|---|---|---|---|---|
+| Kalimantan Utara | 2025 | Infrastruktur | 1.0000 | 62.73 | Lengkap |
+| Kalimantan Utara | 2025 | Kesehatan | 1.0000 | 100.00 | Lengkap |
+| Kalimantan Utara | 2025 | Pendidikan | 1.0000 | 82.11 | Lengkap |
+| Kalimantan Utara | 2025 | Ekonomi dan Kesejahteraan | 1.0000 | 90.15 | Lengkap |
+| Sulawesi Utara | 2025 | Infrastruktur | 1.0000 | 93.05 | Lengkap |
+| Sulawesi Utara | 2025 | Kesehatan | 1.0000 | 100.00 | Lengkap |
+| Sulawesi Utara | 2025 | Pendidikan | 1.0000 | 94.85 | Lengkap |
+| Sulawesi Utara | 2025 | Ekonomi dan Kesejahteraan | 1.0000 | 54.59 | Lengkap |
+| Papua Pegunungan | 2025 | Infrastruktur | 1.0000 | 0.00 | Lengkap |
+| Papua Pegunungan | 2025 | Kesehatan | 1.0000 | 100.00 | Lengkap |
+| Papua Pegunungan | 2025 | Pendidikan | 1.0000 | 30.84 | Lengkap |
+| Papua Pegunungan | 2025 | Ekonomi dan Kesejahteraan | 1.0000 | 0.00 | Lengkap |
 
 ### 3. Contoh Data Berdasarkan Stored Procedures & Functions
 
@@ -513,7 +515,7 @@ Dengan hanya 2 indikator tersedia untuk Aceh pada tahun uji `2099` (`bobot_kateg
 - **Repository website**: Source code lengkap aplikasi Next.js (`src/`, `public/geo/indonesia-38-provinces.geojson`, `package.json`, `.env.example`, `README.md`) dan diagram ERD editable [`docs/erd-jejak-pembangunan.drawio`](erd-jejak-pembangunan.drawio).
 - **Database query**:
   - DDL lengkap (18 tabel, index, trigger, fungsi, stored procedure, 6 view, RLS, dan Storage bucket): [`supabase/schema.sql`](../supabase/schema.sql)
-  - Data awal 38 provinsi (2024–2025) & 11 sumber resmi: [`supabase/seed.sql`](../supabase/seed.sql)
+  - Data awal 38 provinsi (2024–2025) & 12 sumber resmi: [`supabase/seed.sql`](../supabase/seed.sql)
   - Skrip pengujian database: [`supabase/tests/verify_database.sql`](../supabase/tests/verify_database.sql)
 
 ---

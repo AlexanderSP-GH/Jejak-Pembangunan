@@ -195,21 +195,14 @@ export function LaporClient({ provinces, categories, initialProvinsi }: LaporCli
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-[var(--signal)]">
-          Partisipasi Publik
-        </p>
-        <h1 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
+      <div className="border-b border-[var(--border)] pb-5">
+        <h1 className="font-display text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
           Laporan Permasalahan Pembangunan
         </h1>
-        <p className="mt-1 max-w-2xl text-sm text-[var(--ink-secondary)]">
-          Laporkan ketimpangan fasilitas atau infrastruktur di daerah Anda dan pantau tindak
-          lanjutnya secara transparan.
-        </p>
       </div>
 
       {!userId ? (
-        <div className="jp-card mt-6 p-8 text-center">
+        <div className="jp-panel mt-6 p-8 text-center">
           <h2 className="font-display text-xl font-bold text-[var(--ink-primary)]">
             Masuk untuk Mengirim &amp; Memantau Laporan
           </h2>
@@ -481,7 +474,7 @@ export function LaporClient({ provinces, categories, initialProvinsi }: LaporCli
                                 <span className="font-semibold text-[var(--ink-primary)]">
                                   {h.status_baru}
                                 </span>
-                                {h.catatan && <span>— {h.catatan}</span>}
+                                {h.catatan && <span>- {h.catatan}</span>}
                               </li>
                             ))}
                           </ul>

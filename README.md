@@ -58,7 +58,7 @@ Jejak Pembangunan/
 ### 2. Setup Database Supabase
 1. Buka **SQL Editor** pada dashboard project Supabase Anda.
 2. Jalankan seluruh isi file [`supabase/schema.sql`](supabase/schema.sql) untuk membuat skema `private`, 18 tabel, constraint, index, trigger, fungsi/stored procedure, 6 view, RLS, dan bucket `laporan-foto`.
-3. Jalankan seluruh isi file [`supabase/seed.sql`](supabase/seed.sql) untuk mengisi data 38 provinsi, tahun 2024–2025, 5 kategori, 9 indikator, 11 sumber data, versi metodologi `v1.0`, 684 baris `data_statistik`, serta menjalankan `CALL public.sp_hitung_ulang_penilaian(NULL, NULL);`.
+3. Jalankan seluruh isi file [`supabase/seed.sql`](supabase/seed.sql) untuk mengisi data 38 provinsi, tahun 2024–2025, 5 kategori, 9 indikator, 12 sumber data, versi metodologi `v1.0`, 684 baris `data_statistik`, serta menjalankan `CALL public.sp_hitung_ulang_penilaian(NULL, NULL);`.
 
 ### 3. Konfigurasi Environment Variable
 Salin `.env.example` menjadi `.env.local`:

@@ -2,7 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, GitCompare, Search, AlertTriangle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowRight, GitCompare, Search } from 'lucide-react';
 import { IndonesiaMap, type GeoFeatureCollection, type MapMetricItem } from './IndonesiaMap';
 import { EligibilityBadge, ScoreBadge } from './ScoreBadge';
 import { formatIndicatorValue, formatNumber } from '@/lib/format';
@@ -33,10 +34,13 @@ export function BerandaClient({
   categoryScores,
   indicatorScores,
 }: BerandaClientProps) {
-  const [selectedYear, setSelectedYear] = useState<number>(years[0] ?? 2024);
-  const [filterMode, setFilterMode] = useState<string>('overall'); // 'overall' | 'cat:<kode>' | 'ind:<kode>'
+  const router = useRouter();
+  const [selectedYear, setSelectedYear] = useState<number>(
+    years.length > 0 ? Math.max(...years) : 2025
+  );
+  const [filterMode, setFilterMode] = useState<string>('overall');
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedProvinceId, setSelectedProvinceId] = useState<number | null>(31);
+  const [hoveredProvinceId, setHoveredProvinceId] = useState<number | null>(null);
 
   const yearRankings = useMemo(
     () => rankings.filter((r) => r.tahun === selectedYear),
@@ -68,8 +72,8 @@ export function BerandaClient({
   const isContextualMode = Boolean(activeIndicatorObj && !activeIndicatorObj.ikut_skor);
 
   const metricLabel = useMemo(() => {
-    if (filterMode === 'overall') return 'Skor Pembangunan Keseluruhan';
-    if (activeCategoryObj) return `Skor Kategori ${activeCategoryObj.nama_kategori}`;
+    if (filterMode === 'overall') return 'Skor Keseluruhan';
+    if (activeCategoryObj) return `Kategori ${activeCategoryObj.nama_kategori}`;
     if (activeIndicatorObj) return activeIndicatorObj.nama_indikator;
     return 'Skor Pembangunan';
   }, [filterMode, activeCategoryObj, activeIndicatorObj]);
@@ -85,16 +89,18 @@ export function BerandaClient({
         const catRow = yearCategoryScores.find(
           (c) => c.id_provinsi === r.id_provinsi && c.kode_kategori === activeCategoryObj.kode_kategori
         );
-        skor = catRow?.skor_kategori !== null && catRow?.skor_kategori !== undefined
-          ? Number(catRow.skor_kategori)
-          : null;
+        skor =
+          catRow?.skor_kategori !== null && catRow?.skor_kategori !== undefined
+            ? Number(catRow.skor_kategori)
+            : null;
       } else if (activeIndicatorObj) {
         const indRow = yearIndicatorScores.find(
           (i) => i.id_provinsi === r.id_provinsi && i.kode_indikator === activeIndicatorObj.kode_indikator
         );
-        nilaiAktual = indRow?.nilai_aktual !== null && indRow?.nilai_aktual !== undefined
-          ? Number(indRow.nilai_aktual)
-          : null;
+        nilaiAktual =
+          indRow?.nilai_aktual !== null && indRow?.nilai_aktual !== undefined
+            ? Number(indRow.nilai_aktual)
+            : null;
         satuan = activeIndicatorObj.satuan;
         skor = activeIndicatorObj.ikut_skor
           ? indRow?.skor_indikator !== null && indRow?.skor_indikator !== undefined
@@ -140,359 +146,345 @@ export function BerandaClient({
     const sorted = [...valid].sort((a, b) => Number(b.skor_total) - Number(a.skor_total));
     const top = sorted[0] ?? null;
     const bottom = sorted[sorted.length - 1] ?? null;
-    const partialCount = yearRankings.filter((r) => r.status_kelayakan === 'Parsial').length;
-    const insufficientCount = yearRankings.filter((r) => r.status_kelayakan === 'Belum Cukup').length;
     return {
       totalProvinces: yearRankings.length,
       eligibleCount: valid.length,
-      partialCount,
-      insufficientCount,
       avgScore,
       avgCompleteness,
       top,
       bottom,
+      topFive: sorted.slice(0, 5),
+      bottomFive: sorted.slice(-5).reverse(),
     };
   }, [yearRankings]);
 
-  const selectedRanking = useMemo(
-    () => yearRankings.find((r) => r.id_provinsi === selectedProvinceId) ?? null,
-    [yearRankings, selectedProvinceId]
+  const focusProvinceId = hoveredProvinceId ?? nationalSummary.top?.id_provinsi ?? 31;
+
+  const focusRanking = useMemo(
+    () => yearRankings.find((r) => r.id_provinsi === focusProvinceId) ?? null,
+    [yearRankings, focusProvinceId]
   );
 
-  const selectedCategories = useMemo(
-    () => yearCategoryScores.filter((c) => c.id_provinsi === selectedProvinceId),
-    [yearCategoryScores, selectedProvinceId]
-  );
-
-  const selectedMissingIndicators = useMemo(
-    () =>
-      yearIndicatorScores.filter(
-        (i) => i.id_provinsi === selectedProvinceId && i.status_validitas === 'Tidak Tersedia'
-      ),
-    [yearIndicatorScores, selectedProvinceId]
+  const focusCategories = useMemo(
+    () => yearCategoryScores.filter((c) => c.id_provinsi === focusProvinceId),
+    [yearCategoryScores, focusProvinceId]
   );
 
   const filteredProvinces = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return [];
-    return yearRankings
-      .filter((r) => r.nama_provinsi.toLowerCase().includes(q))
-      .slice(0, 6);
+    return yearRankings.filter((r) => r.nama_provinsi.toLowerCase().includes(q)).slice(0, 6);
   }, [searchTerm, yearRankings]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Header & Ringkasan Nasional */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
-            Pemetaan Nasional · 38 Provinsi
-          </p>
-          <h1 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
-            Peta Pemerataan Pembangunan Indonesia
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--ink-secondary)]">
-            Evaluasi terukur infrastruktur, kesehatan, pendidikan, dan ekonomi berdasarkan standar
-            mutlak nasional. Klik provinsi pada peta untuk melihat profil skor dan kelengkapan data.
-          </p>
-        </div>
+    <div>
+      {/* Hero & Kontrol Peta */}
+      <section className="jp-blueprint border-b border-[var(--border)] bg-[var(--bg-surface)]">
+        <div className="mx-auto max-w-7xl px-4 pt-6 pb-5 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
+              Peta Pemerataan Pembangunan Indonesia
+            </h1>
 
-        {/* Kontrol Filter Tahun & Metrik */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1">
-            {years.map((yr) => (
-              <button
-                key={yr}
-                type="button"
-                onClick={() => setSelectedYear(yr)}
-                className={`rounded-md px-3.5 py-1.5 font-mono-num text-xs font-semibold transition-colors ${
-                  selectedYear === yr
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-full sm:w-56">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Cari provinsi..."
+                  className="h-10 w-full border border-[var(--border)] bg-[var(--bg-canvas)] pl-9 pr-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
+                />
+                {filteredProvinces.length > 0 && (
+                  <ul className="absolute left-0 right-0 top-10 z-30 border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 shadow-lg">
+                    {filteredProvinces.map((fp) => (
+                      <li key={fp.id_provinsi}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchTerm('');
+                            router.push(`/wilayah/${fp.id_provinsi}`);
+                          }}
+                          className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
+                        >
+                          <span className="font-medium text-[var(--ink-primary)]">
+                            {fp.nama_provinsi}
+                          </span>
+                          <span className="font-mono-num text-xs text-[var(--accent)]">
+                            {fp.skor_total !== null
+                              ? formatNumber(Number(fp.skor_total), 1)
+                              : 'N/A'}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <select
+                aria-label="Pilih tahun data"
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 font-mono-num text-sm font-semibold text-[var(--ink-primary)]"
               >
-                {yr}
-              </button>
-            ))}
-          </div>
-
-          <select
-            aria-label="Pilih kategori atau indikator peta"
-            value={filterMode}
-            onChange={(e) => setFilterMode(e.target.value)}
-            className="h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm font-medium text-[var(--ink-primary)]"
-          >
-            <option value="overall">Skor Keseluruhan (0–100)</option>
-            <optgroup label="Berdasarkan Kategori">
-              {categories
-                .filter((c) => c.ikut_skor)
-                .map((c) => (
-                  <option key={c.kode_kategori} value={`cat:${c.kode_kategori}`}>
-                    Kategori: {c.nama_kategori}
+                {years.map((yr) => (
+                  <option key={yr} value={yr}>
+                    Tahun {yr}
                   </option>
                 ))}
-            </optgroup>
-            <optgroup label="Berdasarkan Indikator">
-              {indicators.map((ind) => (
-                <option key={ind.kode_indikator} value={`ind:${ind.kode_indikator}`}>
-                  {ind.nama_indikator} {!ind.ikut_skor ? '(Kontekstual)' : ''}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </div>
-      </div>
+              </select>
 
-      {/* KPI Nasional Ringkas */}
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="jp-card px-4 py-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Rata-rata Nasional ({selectedYear})
-          </p>
-          <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--ink-primary)]">
-            {nationalSummary.avgScore !== null ? formatNumber(nationalSummary.avgScore, 2) : '—'}
-          </p>
-          <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-            {nationalSummary.eligibleCount} dari {nationalSummary.totalProvinces} provinsi dinilai
-          </p>
-        </div>
-
-        <div className="jp-card px-4 py-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Kelengkapan Data
-          </p>
-          <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--ink-primary)]">
-            {formatNumber(nationalSummary.avgCompleteness, 1)}%
-          </p>
-          <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
-            {nationalSummary.partialCount > 0
-              ? `${nationalSummary.partialCount} provinsi berstatus parsial`
-              : 'Seluruh 9 indikator lengkap'}
-          </p>
-        </div>
-
-        <div className="jp-card px-4 py-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Skor Tertinggi
-          </p>
-          <p className="mt-1 truncate font-display text-base font-bold text-[var(--ink-primary)]">
-            {nationalSummary.top?.nama_provinsi ?? '—'}
-          </p>
-          <p className="font-mono-num text-sm font-semibold text-[var(--accent)]">
-            {nationalSummary.top?.skor_total !== null && nationalSummary.top?.skor_total !== undefined
-              ? `${formatNumber(Number(nationalSummary.top.skor_total), 2)} / 100`
-              : '—'}
-          </p>
-        </div>
-
-        <div className="jp-card px-4 py-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            Perlu Prioritas
-          </p>
-          <p className="mt-1 truncate font-display text-base font-bold text-[var(--ink-primary)]">
-            {nationalSummary.bottom?.nama_provinsi ?? '—'}
-          </p>
-          <p className="font-mono-num text-sm font-semibold text-[var(--signal)]">
-            {nationalSummary.bottom?.skor_total !== null &&
-            nationalSummary.bottom?.skor_total !== undefined
-              ? `${formatNumber(Number(nationalSummary.bottom.skor_total), 2)} / 100`
-              : '—'}
-          </p>
-        </div>
-      </div>
-
-      {/* Peringatan Transparansi Data Parsial jika 2025 */}
-      {nationalSummary.partialCount > 0 && (
-        <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <span className="font-semibold">Penilaian Parsial Tahun {selectedYear}:</span>{' '}
-            Beberapa indikator (Panjang Jalan &amp; Fasilitas Kesehatan {selectedYear}) belum
-            tersedia secara resmi untuk 38 provinsi dan disimpan sebagai <code className="font-mono-num">NULL</code>.
-            Skor dihitung dengan penyesuaian bobot proporsional kategori yang tersedia.
-          </div>
-        </div>
-      )}
-
-      {/* Peta Utama Lebar Penuh */}
-      <div className="mt-5">
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari provinsi di peta..."
-              className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
-            />
-            {filteredProvinces.length > 0 && (
-              <ul className="absolute left-0 right-0 top-11 z-30 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] py-1 shadow-lg">
-                {filteredProvinces.map((fp) => (
-                  <li key={fp.id_provinsi}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedProvinceId(fp.id_provinsi);
-                        setSearchTerm('');
-                      }}
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-[var(--bg-subtle)]"
-                    >
-                      <span className="font-medium text-[var(--ink-primary)]">{fp.nama_provinsi}</span>
-                      <span className="font-mono-num text-xs text-[var(--ink-muted)]">
-                        {fp.skor_total !== null ? formatNumber(Number(fp.skor_total), 1) : 'N/A'}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+              <select
+                aria-label="Pilih kategori atau indikator peta"
+                value={filterMode}
+                onChange={(e) => setFilterMode(e.target.value)}
+                className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--ink-primary)]"
+              >
+                <option value="overall">Skor Keseluruhan</option>
+                <optgroup label="Berdasarkan Kategori">
+                  {categories
+                    .filter((c) => c.ikut_skor)
+                    .map((c) => (
+                      <option key={c.kode_kategori} value={`cat:${c.kode_kategori}`}>
+                        Kategori: {c.nama_kategori}
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label="Berdasarkan Indikator">
+                  {indicators.map((ind) => (
+                    <option key={ind.kode_indikator} value={`ind:${ind.kode_indikator}`}>
+                      {ind.nama_indikator}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-[var(--ink-secondary)]">
-            <span>
-              Tampilan aktif: <strong className="text-[var(--ink-primary)]">{metricLabel}</strong>
-            </span>
+          {/* Rail Statistik Nasional tanpa cardbox */}
+          <div className="mt-5 grid grid-cols-2 border-y border-[var(--border)] bg-[var(--bg-canvas)]/70 divide-x divide-[var(--border)] sm:grid-cols-4">
+            <div className="px-4 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Rata-rata Nasional ({selectedYear})
+              </p>
+              <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--ink-primary)]">
+                {nationalSummary.avgScore !== null
+                  ? formatNumber(nationalSummary.avgScore, 2)
+                  : 'N/A'}
+              </p>
+              <p className="text-xs text-[var(--ink-secondary)]">
+                {nationalSummary.eligibleCount} dari {nationalSummary.totalProvinces} provinsi
+              </p>
+            </div>
+
+            <div className="px-4 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Kelengkapan Data
+              </p>
+              <p className="font-mono-num mt-1 text-2xl font-bold text-[var(--ink-primary)]">
+                {formatNumber(nationalSummary.avgCompleteness, 1)}%
+              </p>
+              <p className="text-xs text-[var(--ink-secondary)]">9 indikator per provinsi</p>
+            </div>
+
+            <div className="border-t border-[var(--border)] px-4 py-3 sm:border-t-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Skor Tertinggi
+              </p>
+              <p className="font-display mt-1 truncate text-base font-bold text-[var(--ink-primary)]">
+                {nationalSummary.top?.nama_provinsi ?? 'N/A'}
+              </p>
+              <p className="font-mono-num text-sm font-bold text-[var(--accent)]">
+                {nationalSummary.top?.skor_total !== null &&
+                nationalSummary.top?.skor_total !== undefined
+                  ? formatNumber(Number(nationalSummary.top.skor_total), 2)
+                  : 'N/A'}
+              </p>
+            </div>
+
+            <div className="border-t border-[var(--border)] px-4 py-3 sm:border-t-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Skor Terendah
+              </p>
+              <p className="font-display mt-1 truncate text-base font-bold text-[var(--ink-primary)]">
+                {nationalSummary.bottom?.nama_provinsi ?? 'N/A'}
+              </p>
+              <p className="font-mono-num text-sm font-bold text-[var(--signal)]">
+                {nationalSummary.bottom?.skor_total !== null &&
+                nationalSummary.bottom?.skor_total !== undefined
+                  ? formatNumber(Number(nationalSummary.bottom.skor_total), 2)
+                  : 'N/A'}
+              </p>
+            </div>
           </div>
         </div>
+      </section>
 
+      {/* Peta Utama Full Width */}
+      <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
         <IndonesiaMap
           geojson={geojson}
           itemsByProvince={itemsByProvince}
-          selectedProvinceId={selectedProvinceId}
-          onSelectProvince={setSelectedProvinceId}
+          selectedProvinceId={hoveredProvinceId}
+          onSelectProvince={(id) => router.push(`/wilayah/${id}`)}
+          onHoverProvince={setHoveredProvinceId}
           metricLabel={metricLabel}
           isContextualMode={isContextualMode}
         />
-      </div>
 
-      {/* Panel Rincian Provinsi Terpilih di Bawah Peta */}
-      {selectedRanking && (
-        <section className="jp-card mt-5 p-5 sm:p-6" aria-label="Ringkasan Provinsi Terpilih">
-          <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-4 md:flex-row md:items-center md:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono-num rounded bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-semibold text-[var(--ink-secondary)]">
-                  Kode {selectedRanking.id_provinsi}
-                </span>
-                <span className="text-xs font-medium text-[var(--ink-muted)]">
-                  {selectedRanking.pulau} · Ibu kota {selectedRanking.ibu_kota}
-                </span>
-                {selectedRanking.wilayah_dob && (
-                  <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
-                    DOB Papua
+        {/* Strip Sorotan Provinsi Aktif + Peringkat Ringkas (Tanpa Cardbox Grid) */}
+        <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+          {focusRanking && (
+            <section
+              className="jp-panel p-5 lg:col-span-7"
+              aria-label="Sorotan Provinsi"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
+                <div>
+                  <span className="font-mono-num text-xs font-semibold text-[var(--accent)]">
+                    KODE {focusRanking.id_provinsi} / {focusRanking.pulau.toUpperCase()}
                   </span>
-                )}
-              </div>
-              <h2 className="font-display mt-1.5 text-2xl font-bold text-[var(--ink-primary)]">
-                {selectedRanking.nama_provinsi}
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="text-left md:text-right">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Skor {selectedYear} {selectedRanking.peringkat ? `· Peringkat #${selectedRanking.peringkat}` : ''}
+                  <h2 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)]">
+                    {focusRanking.nama_provinsi}
+                  </h2>
+                  <p className="text-xs text-[var(--ink-secondary)]">
+                    Ibu kota {focusRanking.ibu_kota}
+                    {focusRanking.wilayah_dob ? ' | Wilayah DOB Papua' : ''}
+                  </p>
                 </div>
-                <div className="mt-1 flex items-center gap-2">
-                  <ScoreBadge
-                    score={
-                      selectedRanking.skor_total !== null
-                        ? Number(selectedRanking.skor_total)
-                        : null
-                    }
-                  />
-                  <EligibilityBadge status={selectedRanking.status_kelayakan} />
+
+                <div className="flex flex-col items-start gap-2 sm:items-end">
+                  <div className="flex items-center gap-2">
+                    <ScoreBadge
+                      score={
+                        focusRanking.skor_total !== null
+                          ? Number(focusRanking.skor_total)
+                          : null
+                      }
+                    />
+                    <EligibilityBadge status={focusRanking.status_kelayakan} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/bandingkan?a=${focusRanking.id_provinsi}&tahun=${selectedYear}`}
+                      className="inline-flex h-8 items-center gap-1.5 border border-[var(--border)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                    >
+                      <GitCompare className="h-3.5 w-3.5" />
+                      Bandingkan
+                    </Link>
+                    <Link
+                      href={`/wilayah/${focusRanking.id_provinsi}`}
+                      className="inline-flex h-8 items-center gap-1.5 bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+                    >
+                      Buka Detail
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Link
-                  href={`/bandingkan?a=${selectedRanking.id_provinsi}&tahun=${selectedYear}`}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
-                >
-                  <GitCompare className="h-3.5 w-3.5" />
-                  Bandingkan
-                </Link>
-                <Link
-                  href={`/wilayah/${selectedRanking.id_provinsi}`}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-                >
-                  Detail Provinsi
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+              <div className="mt-4 space-y-3">
+                {focusCategories.map((cat) => {
+                  const val = cat.skor_kategori !== null ? Number(cat.skor_kategori) : 0;
+                  return (
+                    <div key={cat.id_kategori}>
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          {cat.nama_kategori}
+                        </span>
+                        <span className="font-mono-num font-bold text-[var(--ink-primary)]">
+                          {cat.skor_kategori !== null ? formatNumber(val, 2) : 'Belum Cukup'}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 w-full bg-[var(--bg-subtle)]">
+                        <div
+                          className="h-full bg-[var(--accent)] transition-all duration-300"
+                          style={{ width: `${Math.min(100, val)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-          </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {selectedCategories.map((cat) => (
-              <div key={cat.id_kategori} className="jp-subtle-box px-4 py-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[var(--ink-primary)]">{cat.nama_kategori}</span>
-                  <span className="font-mono-num text-[var(--ink-muted)]">
-                    Bobot {formatNumber(Number(cat.bobot_digunakan) * 100, 0)}%
+              {activeIndicatorObj && itemsByProvince[focusRanking.id_provinsi] && (
+                <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs">
+                  <span className="text-[var(--ink-secondary)]">
+                    {activeIndicatorObj.nama_indikator} ({selectedYear})
+                  </span>
+                  <span className="font-mono-num font-bold text-[var(--accent)]">
+                    {formatIndicatorValue(
+                      itemsByProvince[focusRanking.id_provinsi].nilai_aktual,
+                      activeIndicatorObj.satuan
+                    )}
                   </span>
                 </div>
-                <div className="mt-2 flex items-baseline justify-between">
-                  {cat.skor_kategori !== null ? (
-                    <span className="font-mono-num text-xl font-bold text-[var(--ink-primary)]">
-                      {formatNumber(Number(cat.skor_kategori), 2)}
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                      Data Tidak Cukup
-                    </span>
-                  )}
-                  <span className="text-[11px] text-[var(--ink-secondary)]">
-                    {cat.status_kategori}
-                  </span>
-                </div>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--accent)]"
-                    style={{
-                      width: `${
-                        cat.skor_kategori !== null ? Math.min(100, Number(cat.skor_kategori)) : 0
-                      }%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]">
-            <span>
-              Kelengkapan data:{' '}
-              <strong className="font-mono-num text-[var(--ink-primary)]">
-                {selectedRanking.indikator_tersedia}/{selectedRanking.indikator_total} indikator (
-                {formatNumber(Number(selectedRanking.kelengkapan_persen), 1)}%)
-              </strong>
-            </span>
-            {selectedMissingIndicators.length > 0 && (
-              <span className="text-amber-700 dark:text-amber-300">
-                Belum tersedia:{' '}
-                {selectedMissingIndicators.map((m) => m.nama_indikator).join(', ')}
-              </span>
-            )}
-          </div>
-
-          {activeIndicatorObj && itemsByProvince[selectedRanking.id_provinsi] && (
-            <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs">
-              <span className="font-semibold text-[var(--ink-primary)]">
-                {activeIndicatorObj.nama_indikator}:
-              </span>{' '}
-              <span className="font-mono-num font-bold text-[var(--accent)]">
-                {formatIndicatorValue(
-                  itemsByProvince[selectedRanking.id_provinsi].nilai_aktual,
-                  activeIndicatorObj.satuan
-                )}
-              </span>
-            </div>
+              )}
+            </section>
           )}
-        </section>
-      )}
+
+          {/* Ringkasan Ekstrem Atas dan Bawah */}
+          <section className="border-t-2 border-[var(--ink-primary)] bg-[var(--bg-surface)] p-5 lg:col-span-5 border-b border-[var(--border)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+                Ringkasan Peringkat {selectedYear}
+              </h3>
+              <Link
+                href="/peringkat"
+                className="text-xs font-semibold text-[var(--accent)] hover:underline"
+              >
+                Lihat 38 Provinsi
+              </Link>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                  5 Skor Tertinggi
+                </p>
+                <ul className="mt-2 divide-y divide-[var(--border)] text-xs">
+                  {nationalSummary.topFive.map((p) => (
+                    <li key={p.id_provinsi} className="flex items-center justify-between py-1.5">
+                      <Link
+                        href={`/wilayah/${p.id_provinsi}`}
+                        className="truncate font-medium text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                      >
+                        #{p.peringkat} {p.nama_provinsi}
+                      </Link>
+                      <span className="font-mono-num ml-2 font-bold text-[var(--accent)]">
+                        {formatNumber(Number(p.skor_total), 2)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--signal)]">
+                  5 Skor Terendah
+                </p>
+                <ul className="mt-2 divide-y divide-[var(--border)] text-xs">
+                  {nationalSummary.bottomFive.map((p) => (
+                    <li key={p.id_provinsi} className="flex items-center justify-between py-1.5">
+                      <Link
+                        href={`/wilayah/${p.id_provinsi}`}
+                        className="truncate font-medium text-[var(--ink-primary)] hover:text-[var(--signal)]"
+                      >
+                        #{p.peringkat} {p.nama_provinsi}
+                      </Link>
+                      <span className="font-mono-num ml-2 font-bold text-[var(--signal)]">
+                        {formatNumber(Number(p.skor_total), 2)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
     </div>
   );
 }

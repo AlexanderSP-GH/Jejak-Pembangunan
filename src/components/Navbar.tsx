@@ -63,24 +63,20 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
+      <div className="h-[3px] w-full bg-gradient-to-r from-[var(--accent)] via-[var(--accent)] to-[var(--signal)]" />
+      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-8">
-          <Link href="/" className="group flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--accent-soft)] text-[var(--accent)] transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-ink)]">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M3 17l6-6 4 4 8-8" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M17 7h4v4" strokeLinecap="round" strokeLinejoin="round" />
+          <Link href="/" className="group flex items-center gap-2.5">
+            <span className="jp-cut-badge flex h-8 w-8 items-center justify-center bg-[var(--accent)] text-[var(--accent-ink)] transition-transform group-hover:scale-105">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <path d="M4 17l5-5 4 4 7-8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M16 8h4v4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </span>
-            <div className="leading-tight">
-              <span className="font-display block text-base font-bold tracking-tight text-[var(--ink-primary)]">
-                JEJAK PEMBANGUNAN
-              </span>
-              <span className="block text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-                Observatorium 38 Provinsi
-              </span>
-            </div>
+            <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--ink-primary)] sm:text-base">
+              Jejak Pembangunan
+            </span>
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex" aria-label="Menu Utama">
@@ -94,13 +90,16 @@ export function Navbar() {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
-                  className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`relative px-3.5 py-2 text-sm font-medium transition-colors ${
                     active
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
+                      ? 'text-[var(--ink-primary)] font-semibold'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   {item.label}
+                  {active && (
+                    <span className="absolute inset-x-3.5 -bottom-[11px] h-[2px] bg-[var(--accent)]" />
+                  )}
                 </Link>
               );
             })}
@@ -108,10 +107,10 @@ export function Navbar() {
               <Link
                 href="/admin"
                 aria-current={pathname.startsWith('/admin') ? 'page' : undefined}
-                className={`ml-1 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                className={`ml-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold transition-colors ${
                   pathname.startsWith('/admin')
-                    ? 'bg-[var(--signal-soft)] text-[var(--signal)]'
-                    : 'text-[var(--signal)] hover:bg-[var(--signal-soft)]'
+                    ? 'border-b-2 border-[var(--signal)] text-[var(--signal)]'
+                    : 'text-[var(--signal)] hover:opacity-80'
                 }`}
               >
                 <ShieldCheck className="h-4 w-4" />

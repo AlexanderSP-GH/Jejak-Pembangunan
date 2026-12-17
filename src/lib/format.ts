@@ -3,7 +3,7 @@ export function formatNumber(
   decimals = 2
 ): string {
   if (value === null || value === undefined || Number.isNaN(value) || !Number.isFinite(value)) {
-    return '—';
+    return '-';
   }
   return new Intl.NumberFormat('id-ID', {
     minimumFractionDigits: decimals,
@@ -13,7 +13,7 @@ export function formatNumber(
 
 export function formatInteger(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value) || !Number.isFinite(value)) {
-    return '—';
+    return '-';
   }
   return new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 0,

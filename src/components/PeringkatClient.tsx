@@ -24,7 +24,9 @@ export function PeringkatClient({
   rankings,
   categoryScores,
 }: PeringkatClientProps) {
-  const [selectedYear, setSelectedYear] = useState<number>(years[0] ?? 2024);
+  const [selectedYear, setSelectedYear] = useState<number>(
+    years.length > 0 ? Math.max(...years) : 2025
+  );
   const [basis, setBasis] = useState<string>('overall'); // 'overall' | kode_kategori
   const [pulau, setPulau] = useState<string>('ALL');
   const [query, setQuery] = useState('');
@@ -102,40 +104,27 @@ export function PeringkatClient({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
-            Evaluasi Terstruktur
-          </p>
-          <h1 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
-            Peringkat Pemerataan Pembangunan
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--ink-secondary)]">
-            Provinsi dengan data di bawah batas minimum kelayakan tidak dipaksakan masuk peringkat
-            normal dan ditandai jelas sebagai belum cukup dinilai.
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-5 md:flex-row md:items-end md:justify-between">
+        <h1 className="font-display text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
+          Peringkat Pemerataan Pembangunan
+        </h1>
 
-        <div className="inline-flex self-start rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1">
+        <select
+          aria-label="Pilih tahun peringkat"
+          value={selectedYear}
+          onChange={(e) => setSelectedYear(Number(e.target.value))}
+          className="h-10 self-start border border-[var(--border)] bg-[var(--bg-surface)] px-3 font-mono-num text-sm font-semibold text-[var(--ink-primary)]"
+        >
           {years.map((yr) => (
-            <button
-              key={yr}
-              type="button"
-              onClick={() => setSelectedYear(yr)}
-              className={`rounded-md px-3.5 py-1.5 font-mono-num text-xs font-semibold transition-colors ${
-                selectedYear === yr
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              {yr}
-            </button>
+            <option key={yr} value={yr}>
+              Tahun {yr}
+            </option>
           ))}
-        </div>
+        </select>
       </div>
 
-      {/* Filter Bar */}
-      <div className="jp-card mt-6 grid gap-3 p-4 sm:grid-cols-3">
+      {/* Filter Bar Tanpa Cardbox */}
+      <div className="grid gap-3 border-b border-[var(--border)] bg-[var(--bg-surface)] px-3 py-3 sm:grid-cols-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
           <input
@@ -143,7 +132,7 @@ export function PeringkatClient({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cari nama provinsi..."
-            className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] pl-9 pr-3 text-sm text-[var(--ink-primary)]"
+            className="h-10 w-full border border-[var(--border)] bg-[var(--bg-canvas)] pl-9 pr-3 text-sm text-[var(--ink-primary)]"
           />
         </div>
 
@@ -151,7 +140,7 @@ export function PeringkatClient({
           aria-label="Urutkan berdasarkan kategori"
           value={basis}
           onChange={(e) => setBasis(e.target.value)}
-          className="h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--ink-primary)]"
+          className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--ink-primary)]"
         >
           <option value="overall">Basis: Skor Keseluruhan</option>
           {scoredCategories.map((c) => (
@@ -165,7 +154,7 @@ export function PeringkatClient({
           aria-label="Filter wilayah pulau"
           value={pulau}
           onChange={(e) => setPulau(e.target.value)}
-          className="h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--ink-primary)]"
+          className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--ink-primary)]"
         >
           {pulauList.map((pl) => (
             <option key={pl} value={pl}>
@@ -176,7 +165,7 @@ export function PeringkatClient({
       </div>
 
       {/* Desktop Table */}
-      <div className="jp-card mt-5 hidden overflow-hidden md:block">
+      <div className="jp-panel mt-5 hidden overflow-hidden md:block">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
@@ -211,7 +200,7 @@ export function PeringkatClient({
                         </span>
                       ) : (
                         <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                          —
+                          -
                         </span>
                       )}
                     </td>
@@ -268,13 +257,13 @@ export function PeringkatClient({
         </div>
       </div>
 
-      {/* Mobile Cards */}
-      <div className="mt-5 grid gap-3 md:hidden">
+      {/* Mobile List */}
+      <div className="mt-5 divide-y divide-[var(--border)] border-y border-[var(--border)] bg-[var(--bg-surface)] md:hidden">
         {rows.map((r) => (
           <Link
             key={`${r.id_provinsi}-${r.tahun}-mob`}
             href={`/wilayah/${r.id_provinsi}`}
-            className="jp-card block p-4"
+            className="block p-4 hover:bg-[var(--bg-elevated)]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>

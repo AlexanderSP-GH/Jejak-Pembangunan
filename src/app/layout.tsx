@@ -24,9 +24,9 @@ const fontMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Jejak Pembangunan — Observatorium Pemerataan 38 Provinsi Indonesia',
+  title: 'Jejak Pembangunan | Pemantauan Pemerataan 38 Provinsi',
   description:
-    'Platform pemantauan, analisis, dan pembandingan pemerataan pembangunan di seluruh 38 provinsi Indonesia (2024–2025).',
+    'Platform pemantauan, analisis, dan pembandingan pemerataan pembangunan di 38 provinsi Indonesia tahun 2024 dan 2025.',
 };
 
 export default function RootLayout({

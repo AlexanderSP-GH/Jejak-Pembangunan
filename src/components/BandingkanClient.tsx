@@ -40,6 +40,18 @@ interface BandingkanClientProps {
 
 const COLORS = ['#0f6b61', '#d65c28', '#2563eb', '#9333ea'];
 
+function getExtremePair(rankings: PeringkatProvinsiRow[], year: number, preferredA?: number): number[] {
+  const valid = rankings
+    .filter((r) => r.tahun === year && r.skor_total !== null)
+    .sort((a, b) => Number(b.skor_total) - Number(a.skor_total));
+  const highestId = valid[0]?.id_provinsi ?? 71;
+  const lowestId = valid[valid.length - 1]?.id_provinsi ?? 95;
+  if (preferredA) {
+    return [preferredA, preferredA === lowestId ? highestId : lowestId];
+  }
+  return highestId === lowestId ? [highestId, 31] : [highestId, lowestId];
+}
+
 export function BandingkanClient({
   years,
   provinces,
@@ -52,14 +64,22 @@ export function BandingkanClient({
   initialA,
   initialYear,
 }: BandingkanClientProps) {
-  const [selectedYear, setSelectedYear] = useState<number>(initialYear || years[0] || 2024);
-  const [compareIds, setCompareIds] = useState<number[]>([
-    initialA || 31, // DKI Jakarta
-    35, // Jawa Timur
-    95, // Papua Pegunungan
-  ]);
+  const defaultYear = initialYear || (years.length > 0 ? Math.max(...years) : 2025);
+  const [selectedYear, setSelectedYear] = useState<number>(defaultYear);
+  const [hasCustomSelection, setHasCustomSelection] = useState<boolean>(Boolean(initialA));
+  const [compareIds, setCompareIds] = useState<number[]>(() =>
+    getExtremePair(rankings, defaultYear, initialA)
+  );
+
+  function handleYearChange(yr: number) {
+    setSelectedYear(yr);
+    if (!hasCustomSelection) {
+      setCompareIds(getExtremePair(rankings, yr));
+    }
+  }
 
   function updateSlot(index: number, newId: number) {
+    setHasCustomSelection(true);
     setCompareIds((prev) => {
       const next = [...prev];
       next[index] = newId;
@@ -69,12 +89,14 @@ export function BandingkanClient({
 
   function addSlot() {
     if (compareIds.length >= 4) return;
+    setHasCustomSelection(true);
     const unused = provinces.find((p) => !compareIds.includes(p.id_provinsi));
     if (unused) setCompareIds([...compareIds, unused.id_provinsi]);
   }
 
   function removeSlot(index: number) {
     if (compareIds.length <= 2) return;
+    setHasCustomSelection(true);
     setCompareIds((prev) => prev.filter((_, idx) => idx !== index));
   }
 
@@ -135,52 +157,39 @@ export function BandingkanClient({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
-            Analisis Komparatif
-          </p>
-          <h1 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
-            Bandingkan Kondisi Antarprovinsi
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--ink-secondary)]">
-            Bandingkan hingga 4 provinsi pada seluruh 9 indikator, skor kategori, kelengkapan data,
-            serta perbandingan tahun 2024 dan 2025.
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-5 md:flex-row md:items-end md:justify-between">
+        <h1 className="font-display text-2xl font-bold text-[var(--ink-primary)] sm:text-3xl">
+          Perbandingan Antarprovinsi
+        </h1>
 
-        <div className="inline-flex self-start rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] p-1">
+        <select
+          aria-label="Pilih tahun perbandingan"
+          value={selectedYear}
+          onChange={(e) => handleYearChange(Number(e.target.value))}
+          className="h-10 self-start border border-[var(--border)] bg-[var(--bg-surface)] px-3 font-mono-num text-sm font-semibold text-[var(--ink-primary)]"
+        >
           {years.map((yr) => (
-            <button
-              key={yr}
-              type="button"
-              onClick={() => setSelectedYear(yr)}
-              className={`rounded-md px-3.5 py-1.5 font-mono-num text-xs font-semibold transition-colors ${
-                selectedYear === yr
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              {yr}
-            </button>
+            <option key={yr} value={yr}>
+              Tahun {yr}
+            </option>
           ))}
-        </div>
+        </select>
       </div>
 
       {/* Pemilih Provinsi */}
-      <div className="jp-card mt-6 p-4">
+      <div className="border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-3">
           {compareIds.map((pid, idx) => (
             <div key={idx} className="flex items-center gap-1.5">
               <span
-                className="h-3 w-3 rounded-full"
+                className="h-3 w-3"
                 style={{ backgroundColor: COLORS[idx % COLORS.length] }}
               />
               <select
                 aria-label={`Pilih provinsi ${idx + 1}`}
                 value={pid}
                 onChange={(e) => updateSlot(idx, Number(e.target.value))}
-                className="h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--ink-primary)]"
+                className="h-10 border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--ink-primary)]"
               >
                 {provinces.map((p) => (
                   <option key={p.id_provinsi} value={p.id_provinsi}>
@@ -192,10 +201,10 @@ export function BandingkanClient({
                 <button
                   type="button"
                   onClick={() => removeSlot(idx)}
-                  className="rounded-md px-2 py-1 text-xs text-[var(--ink-muted)] hover:text-rose-600"
+                  className="px-2 py-1 text-xs text-[var(--ink-muted)] hover:text-rose-600"
                   aria-label="Hapus provinsi pembanding"
                 >
-                  ×
+                  x
                 </button>
               )}
             </div>
@@ -204,7 +213,7 @@ export function BandingkanClient({
             <button
               type="button"
               onClick={addSlot}
-              className="h-10 rounded-lg border border-dashed border-[var(--border-strong)] px-3.5 text-xs font-semibold text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              className="h-10 border border-dashed border-[var(--border-strong)] px-3.5 text-xs font-semibold text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
               + Tambah Provinsi
             </button>
@@ -213,28 +222,36 @@ export function BandingkanClient({
       </div>
 
       {completenessDiffers && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+        <div className="mt-4 flex items-start gap-2.5 border-l-4 border-amber-500 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Provinsi yang dibandingkan memiliki tingkat kelengkapan data yang berbeda. Perhatikan
-            indikator yang bernilai NULL dan status kelayakan masing-masing daerah.
+            Provinsi yang dibandingkan memiliki tingkat kelengkapan data berbeda. Perhatikan
+            status kelayakan masing-masing daerah.
           </span>
         </div>
       )}
 
-      {/* Ringkasan Kartu Skor & Kelengkapan */}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Ringkasan Komparatif Tanpa Cardbox Grid */}
+      <div
+        className={`mt-6 grid grid-cols-1 border-y border-[var(--border)] bg-[var(--bg-surface)] divide-y divide-[var(--border)] sm:divide-y-0 sm:divide-x ${
+          selectedRankings.length === 2
+            ? 'sm:grid-cols-2'
+            : selectedRankings.length === 3
+              ? 'sm:grid-cols-3'
+              : 'sm:grid-cols-2 lg:grid-cols-4'
+        }`}
+      >
         {selectedRankings.map(({ prov, rCurr, r2024, r2025 }, idx) => (
-          <div key={`${prov.id_provinsi}-${idx}`} className="jp-card p-4">
+          <div key={`${prov.id_provinsi}-${idx}`} className="p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span
-                  className="h-3 w-3 rounded-full"
+                  className="h-3 w-3"
                   style={{ backgroundColor: COLORS[idx % COLORS.length] }}
                 />
                 <Link
                   href={`/wilayah/${prov.id_provinsi}`}
-                  className="font-display text-base font-bold text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                  className="font-display text-lg font-bold text-[var(--ink-primary)] hover:text-[var(--accent)]"
                 >
                   {prov.nama_provinsi}
                 </Link>
@@ -257,7 +274,7 @@ export function BandingkanClient({
               {rCurr && <EligibilityBadge status={rCurr.status_kelayakan} />}
             </div>
 
-            <div className="mt-3 space-y-1 border-t border-[var(--border)] pt-2.5 text-xs text-[var(--ink-secondary)]">
+            <div className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-3 text-xs text-[var(--ink-secondary)]">
               <div className="flex justify-between">
                 <span>Kelengkapan {selectedYear}</span>
                 <span className="font-mono-num font-semibold text-[var(--ink-primary)]">
@@ -266,15 +283,15 @@ export function BandingkanClient({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Skor 2024 → 2025</span>
-                <span className="font-mono-num">
+                <span>Perkembangan 2024 ke 2025</span>
+                <span className="font-mono-num font-semibold text-[var(--ink-primary)]">
                   {r2024?.skor_total !== null && r2024?.skor_total !== undefined
-                    ? formatNumber(Number(r2024.skor_total), 1)
-                    : '—'}{' '}
-                  →{' '}
+                    ? formatNumber(Number(r2024.skor_total), 2)
+                    : 'N/A'}{' '}
+                  -&gt;{' '}
                   {r2025?.skor_total !== null && r2025?.skor_total !== undefined
-                    ? formatNumber(Number(r2025.skor_total), 1)
-                    : '—'}
+                    ? formatNumber(Number(r2025.skor_total), 2)
+                    : 'N/A'}
                 </span>
               </div>
             </div>
@@ -284,7 +301,7 @@ export function BandingkanClient({
 
       {/* Grafik Perbandingan */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="jp-card p-5">
+        <div className="jp-panel p-5">
           <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
             Perbandingan Skor Kategori ({selectedYear})
           </h2>
@@ -319,12 +336,12 @@ export function BandingkanClient({
           </div>
         </div>
 
-        <div className="jp-card p-5">
+        <div className="jp-panel p-5">
           <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">
             Perbandingan Skor Total 2024 vs 2025
           </h2>
           <p className="mb-3 text-xs text-[var(--ink-muted)]">
-            Catatan: Tahun 2025 menggunakan skor parsial (7/9 indikator tersedia).
+            Perbandingan pencapaian skor keseluruhan antarperiode.
           </p>
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -339,13 +356,13 @@ export function BandingkanClient({
                   contentStyle={{
                     backgroundColor: 'var(--bg-surface)',
                     border: '1px solid var(--border-strong)',
-                    borderRadius: '8px',
+                    borderRadius: '6px',
                     fontSize: '12px',
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="tahun2024" name="2024 (Lengkap)" fill="#0f6b61" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="tahun2025" name="2025 (Parsial)" fill="#d65c28" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tahun2024" name="Tahun 2024" fill="#0f6b61" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="tahun2025" name="Tahun 2025" fill="#d65c28" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -431,7 +448,7 @@ export function BandingkanClient({
                           <ExternalLink className="h-3 w-3 shrink-0" />
                         </a>
                       ) : (
-                        '—'
+                        '-'
                       )}
                     </td>
                   </tr>

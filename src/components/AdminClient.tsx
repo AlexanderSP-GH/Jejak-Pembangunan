@@ -665,7 +665,7 @@ export function AdminClient() {
             <div className="jp-card p-4">
               <div className="text-xs text-[var(--ink-muted)]">Versi Metodologi Aktif</div>
               <div className="font-mono-num mt-1 text-2xl font-bold text-[var(--accent)]">
-                {activeVersion?.kode_versi ?? '—'}
+                {activeVersion?.kode_versi ?? '-'}
               </div>
               <div className="text-xs text-[var(--ink-secondary)]">
                 Batas layak {formatNumber(Number(activeVersion?.batas_kelayakan_skor ?? 70), 0)}%
@@ -721,7 +721,7 @@ export function AdminClient() {
             >
               {provinces.map((p) => (
                 <option key={p.id_provinsi} value={p.id_provinsi}>
-                  {p.id_provinsi} — {p.nama_provinsi}
+                  {p.id_provinsi} - {p.nama_provinsi}
                 </option>
               ))}
             </select>
@@ -1206,7 +1206,7 @@ export function AdminClient() {
                 {sources.map((s) => (
                   <li key={s.id_sumber} className="truncate">
                     <span className="font-mono-num text-[var(--ink-muted)]">#{s.id_sumber}</span>{' '}
-                    <strong>{s.nama_instansi}</strong> — {s.judul_publikasi} ({s.tahun_publikasi})
+                    <strong>{s.nama_instansi}</strong> - {s.judul_publikasi} ({s.tahun_publikasi})
                   </li>
                 ))}
               </ul>

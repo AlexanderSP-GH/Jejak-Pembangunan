@@ -37,22 +37,33 @@ function MasukForm() {
     setSuccessMsg(null);
     setLoading(true);
 
+    const trimmedEmail = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
+    if (!emailRegex.test(trimmedEmail)) {
+      setErrorMsg('Format email tidak valid. Gunakan alamat email yang benar (contoh: nama@domain.id).');
+      setLoading(false);
+      return;
+    }
+
     const supabase = createClient();
     try {
       if (mode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
         if (error) throw error;
         router.push(lanjut.startsWith('/') ? lanjut : '/');
         router.refresh();
       } else {
         if (namaLengkap.trim().length < 2) {
-          throw new Error('Nama lengkap minimal 2 karakter.');
+          throw new Error('Nama pengguna minimal 2 karakter.');
         }
         if (password.length < 6) {
           throw new Error('Kata sandi minimal 6 karakter.');
         }
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: trimmedEmail,
           password,
           options: {
             data: {
@@ -67,14 +78,27 @@ function MasukForm() {
           router.refresh();
         } else {
           setSuccessMsg(
-            'Pendaftaran berhasil. Silakan periksa email Anda untuk konfirmasi sebelum masuk.'
+            'Pendaftaran berhasil. Periksa kotak masuk email Anda untuk konfirmasi akun sebelum masuk.'
           );
           setMode('login');
         }
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan autentikasi.';
-      setErrorMsg(msg);
+      const raw = err instanceof Error ? err.message : '';
+      const lower = raw.toLowerCase();
+      if (lower.includes('invalid login credentials')) {
+        setErrorMsg('Email atau kata sandi tidak sesuai.');
+      } else if (lower.includes('email not confirmed')) {
+        setErrorMsg('Email belum terkonfirmasi. Periksa kotak masuk atau nonaktifkan konfirmasi email di pengaturan auth.');
+      } else if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit')) {
+        setErrorMsg('Batas pengiriman email konfirmasi dari server sementara tercapai. Tunggu beberapa saat sebelum mendaftar lagi.');
+      } else if (lower.includes('already registered')) {
+        setErrorMsg('Alamat email sudah terdaftar. Silakan masuk.');
+      } else if (lower.includes('invalid') && lower.includes('email')) {
+        setErrorMsg('Alamat email ditolak oleh server. Gunakan email yang valid.');
+      } else {
+        setErrorMsg(raw || 'Terjadi kesalahan autentikasi.');
+      }
     } finally {
       setLoading(false);
     }
@@ -82,20 +106,12 @@ function MasukForm() {
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
-      <div className="jp-card p-6 sm:p-8">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
-          Autentikasi Akun
-        </p>
-        <h1 className="font-display mt-1 text-2xl font-bold text-[var(--ink-primary)]">
+      <div className="jp-panel p-6 sm:p-8">
+        <h1 className="font-display text-2xl font-bold text-[var(--ink-primary)]">
           {mode === 'login' ? 'Masuk ke Jejak Pembangunan' : 'Daftar Akun Masyarakat'}
         </h1>
-        <p className="mt-1 text-xs text-[var(--ink-secondary)]">
-          {mode === 'login'
-            ? 'Gunakan akun Anda untuk mengirim dan memantau tindak lanjut laporan pembangunan.'
-            : 'Registrasi akun baru selalu terdaftar sebagai peran Masyarakat.'}
-        </p>
 
-        <div className="mt-5 grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
+        <div className="mt-5 grid grid-cols-2 border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
           <button
             type="button"
             onClick={() => {
@@ -142,15 +158,15 @@ function MasukForm() {
             <>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[var(--ink-primary)]">
-                  Nama Lengkap
+                  Nama Pengguna
                 </label>
                 <input
                   type="text"
                   required
                   value={namaLengkap}
                   onChange={(e) => setNamaLengkap(e.target.value)}
-                  placeholder="Contoh: Budi Santoso"
-                  className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
+                  placeholder="Masukkan nama pengguna"
+                  className="h-10 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
                 />
               </div>
 
@@ -161,9 +177,9 @@ function MasukForm() {
                 <select
                   value={idProvinsi}
                   onChange={(e) => setIdProvinsi(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
+                  className="h-10 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
                 >
-                  <option value="">— Pilih provinsi domisili —</option>
+                  <option value="">Pilih provinsi domisili</option>
                   {provinces.map((p) => (
                     <option key={p.id_provinsi} value={p.id_provinsi}>
                       {p.nama_provinsi}
@@ -183,8 +199,8 @@ function MasukForm() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@email.com"
-              className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
+              placeholder="nama@domain.id"
+              className="h-10 w-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--ink-primary)]"
             />
           </div>
 
